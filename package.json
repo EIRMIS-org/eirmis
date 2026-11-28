@@ -55,6 +55,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
     "@redocly/cli": "^2.53.2",
     "@stoplight/prism-cli": "^5.16.0",
     "@testing-library/jest-dom": "^7.0.1",
