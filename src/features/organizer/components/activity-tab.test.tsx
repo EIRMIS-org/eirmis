@@ -123,6 +123,42 @@ describe('Activity audit feed', () => {
     await waitFor(() => expect(screen.queryByText(/Previously loaded entries/)).not.toBeInTheDocument());
   });
 
+  it('preserves loaded rows after a later-page failure and retries that cursor', async () => {
+    let fail = true;
+    const cursors: unknown[] = [];
+    server.use(http.post(endpoint, async ({ request }) => {
+      const body = await request.json() as { p_before_id?: string };
+      cursors.push(body.p_before_id);
+      if (!body.p_before_id) return HttpResponse.json(page('first.valid', true));
+      if (fail) return HttpResponse.json({ message: 'Unavailable' }, { status: 500 });
+      const data = page('second.valid');
+      data.entries[0].id = '26100000-0000-0000-0000-000000000002';
+      return HttpResponse.json(data);
+    }));
+    setup();
+    await screen.findByText('first.valid');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more activity' }));
+    await screen.findByText(/Previously loaded entries/);
+    expect(screen.getByText('first.valid')).toBeInTheDocument();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('second.valid');
+    expect(screen.getAllByText('first.valid')).toHaveLength(1);
+    expect(cursors).toEqual([undefined, page('', true).next_cursor!.id, page('', true).next_cursor!.id]);
+  });
+
+  it('does not request audit data for a missing or malformed event', async () => {
+    const request = vi.fn(() => HttpResponse.json(page('valid')));
+    server.use(http.post(endpoint, request));
+    const view = setup();
+    await screen.findByText('valid');
+    view.switchEvent('');
+    view.switchEvent('invalid');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('valid')).not.toBeInTheDocument();
+  });
+
   it('polls every 30 seconds using the active event', async () => {
     const requests: string[] = [];
     server.use(http.post(endpoint, async ({ request }) => {

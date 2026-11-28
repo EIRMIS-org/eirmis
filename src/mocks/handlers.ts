@@ -311,6 +311,7 @@ const exampleEmailLog: EmailLog = {
 };
 
 const exampleAuditEntry: AuditLogEntry = {
+  event_id: UUID.EVENT,
   id: UUID.AUDIT,
   actor_type: "organizer",
   actor_id: UUID.ORGANIZER,
@@ -327,6 +328,7 @@ const exampleAuditEntries: AuditLogEntry[] = [
   exampleAuditEntry,
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff02",
+    event_id: null,
     actor_type: "admin",
     actor_id: UUID.ADMIN,
     action: "organizer.verified",
@@ -339,6 +341,7 @@ const exampleAuditEntries: AuditLogEntry[] = [
   },
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff03",
+    event_id: UUID.EVENT,
     actor_type: "system",
     actor_id: null,
     action: "invitation_design.uploaded",
@@ -351,6 +354,7 @@ const exampleAuditEntries: AuditLogEntry[] = [
   },
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff04",
+    event_id: UUID.EVENT,
     actor_type: "check_in_staff",
     actor_id: UUID.ASSIGNMENT,
     action: "checkin.attendee_scanned",
@@ -1031,9 +1035,7 @@ export const handlers = [
     if (request.headers.get('Authorization') !== 'Bearer fake-organizer-jwt' || event?.organizer_id !== UUID.ORGANIZER) {
       return HttpResponse.json(errorBody('42501', 'Event not accessible'), { status: 403 });
     }
-    const scoped = exampleAuditEntries.map((row) => ({ ...row,
-      event_id: row.event_id ?? (['attendee', 'invitation_design'].includes(row.entity_type) ? UUID.EVENT : null),
-    })).filter((row) => row.event_id === body.p_event_id);
+    const scoped = exampleAuditEntries.filter((row) => row.event_id === body.p_event_id);
     const ordered = scoped.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
     const eligible = ordered.filter((row) => before == null || Date.parse(row.created_at) < Date.parse(before) ||
       (Date.parse(row.created_at) === Date.parse(before) && row.id < beforeId!));

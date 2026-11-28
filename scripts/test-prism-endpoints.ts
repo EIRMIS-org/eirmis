@@ -511,6 +511,20 @@ const testCases: TestCase[] = [
     validateResponse: response => validateLogFeed(response, 'email'),
   },
   {
+    description:    'Organizer: event-scoped audit page',
+    role:           'Organizer',
+    method:         'POST',
+    path:           '/rest/v1/rpc/list_event_audit_entries',
+    headers:        H.organizer,
+    body:           { p_event_id: UUID.EVENT, p_limit: 50 },
+    expectedStatus: 200,
+    validateResponse: async response => {
+      const page = await response.json() as { entries: unknown[]; next_cursor: unknown };
+      assert.ok(Array.isArray(page.entries));
+      assert.ok('next_cursor' in page);
+    },
+  },
+  {
     description:    'Organizer: chronological audit feed with scoped actors',
     role:           'Organizer',
     method:         'GET',

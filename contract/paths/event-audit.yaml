@@ -38,6 +38,9 @@
         description: Authorized audit page, with null cursor at the end.
         content:
           application/json:
+            example:
+              entries: []
+              next_cursor: null
             schema:
               type: object
               required: [entries, next_cursor]

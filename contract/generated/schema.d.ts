@@ -3717,6 +3717,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "entries": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
                     "application/json": {
                         entries: components["schemas"]["AuditLogEntry"][];
                         next_cursor: {
