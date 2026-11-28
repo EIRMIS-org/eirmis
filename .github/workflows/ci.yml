@@ -349,7 +349,7 @@ jobs:
 
       - name: Start local Supabase
         run: 
-        set -e
+          set -e
           for attempt in 1 2 3; do
             echo "Attempt ${attempt}: starting Supabase stack..."
             docker ps -aq --filter "name=supabase" | xargs -r docker rm -f || true
