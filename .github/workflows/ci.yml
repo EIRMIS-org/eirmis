@@ -377,11 +377,14 @@ jobs:
           set -a
           source <(supabase status -o env)
           set +a
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
           {
-            echo "::add-mask::$ANON_KEY"
-            echo "::add-mask::$SERVICE_ROLE_KEY"
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
-
+          
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
