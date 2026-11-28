@@ -1,0 +1,181 @@
+import { defineConfig, devices } from '@playwright/test'
+import { execSync } from 'node:child_process'
+
+const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000'
+const LOCAL_SUPABASE_FALLBACK = 'http://127.0.0.1:54321'
+
+function assertLoopback(url: string, label: string): void {
+    const parsed = new URL(url)
+    if (
+        parsed.protocol !== 'http:' ||
+        !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)
+    ) {
+        throw new Error(`${label} must use a local HTTP URL; received ${parsed.origin}`)
+    }
+}
+
+function parseSupabaseStatus(output: string): Record<string, string> {
+    try {
+        const parsed: unknown = JSON.parse(output)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return Object.fromEntries(
+                Object.entries(parsed).filter(
+                    (entry): entry is [string, string] => typeof entry[1] === 'string',
+                ),
+            )
+        }
+    } catch {
+        // `-o env` normally returns shell assignments rather than JSON.
+    }
+
+    const values: Record<string, string> = {}
+    for (const line of output.split(/\r?\n/)) {
+        const match = line.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*?)\s*$/)
+        if (!match) continue
+
+        const rawValue = match[2]
+        if (rawValue.startsWith('"') && rawValue.endsWith('"')) {
+            try {
+                values[match[1]] = JSON.parse(rawValue) as string
+                continue
+            } catch {
+                // Fall back to removing the surrounding quotes.
+            }
+        }
+        values[match[1]] = rawValue.replace(/^['"]|['"]$/g, '')
+    }
+    return values
+}
+
+function mapSupabaseEnvironmentAliases(
+    status: Record<string, string> = {},
+): void {
+    if (!process.env.SUPABASE_URL) {
+        const url = process.env.API_URL ?? status.SUPABASE_URL ?? status.API_URL
+        if (url) process.env.SUPABASE_URL = url
+    }
+    if (!process.env.SUPABASE_ANON_KEY) {
+        const anonKey =
+            process.env.ANON_KEY ??
+            process.env.PUBLISHABLE_KEY ??
+            status.SUPABASE_ANON_KEY ??
+            status.ANON_KEY ??
+            status.PUBLISHABLE_KEY
+        if (anonKey) process.env.SUPABASE_ANON_KEY = anonKey
+    }
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+        const serviceRoleKey =
+            process.env.SERVICE_ROLE_KEY ??
+            status.SUPABASE_SERVICE_ROLE_KEY ??
+            status.SERVICE_ROLE_KEY
+        if (serviceRoleKey) {
+            process.env.SUPABASE_SERVICE_ROLE_KEY = serviceRoleKey
+        }
+    }
+}
+
+function loadLocalSupabaseEnvironment(): string {
+    mapSupabaseEnvironmentAliases()
+    const configuredURL =
+        process.env.SUPABASE_URL ??
+        process.env.API_URL ??
+        LOCAL_SUPABASE_FALLBACK
+    assertLoopback(configuredURL, 'SUPABASE_URL')
+
+    const hasAnonKey = Boolean(
+        process.env.SUPABASE_ANON_KEY ??
+            process.env.ANON_KEY ??
+            process.env.PUBLISHABLE_KEY,
+    )
+    const hasServiceRoleKey = Boolean(
+        process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY,
+    )
+
+    if (!hasAnonKey || !hasServiceRoleKey) {
+        let output: string
+        try {
+            output = execSync('supabase status -o env', {
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'ignore'],
+                maxBuffer: 1024 * 1024,
+                timeout: 10_000,
+            })
+        } catch {
+            throw new Error(
+                'Local Supabase is not running or its CLI is unavailable; run `supabase start` first.',
+            )
+        }
+
+        const status = parseSupabaseStatus(output)
+        const statusURL = status.SUPABASE_URL ?? status.API_URL
+        if (statusURL) assertLoopback(statusURL, 'Local Supabase URL')
+        mapSupabaseEnvironmentAliases(status)
+    }
+
+    const supabaseURL =
+        process.env.SUPABASE_URL ??
+        process.env.API_URL ??
+        LOCAL_SUPABASE_FALLBACK
+    assertLoopback(supabaseURL, 'SUPABASE_URL')
+
+    if (
+        !(process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY ?? process.env.PUBLISHABLE_KEY) ||
+        !(process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY)
+    ) {
+        throw new Error(
+            'Local Supabase keys are unavailable; run `supabase start` first.',
+        )
+    }
+    return supabaseURL
+}
+
+assertLoopback(baseURL, 'E2E_BASE_URL')
+const supabaseURL = loadLocalSupabaseEnvironment()
+
+const webServerEnv: Record<string, string> = {}
+for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) webServerEnv[key] = value
+}
+for (const secretKey of [
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SERVICE_ROLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SECRET_KEY',
+    'JWT_SECRET',
+]) {
+    webServerEnv[secretKey] = ''
+}
+webServerEnv.VITE_USE_MOCK = 'false'
+webServerEnv.VITE_SITE_URL = baseURL
+webServerEnv.VITE_API_URL = supabaseURL
+webServerEnv.VITE_SUPABASE_URL = supabaseURL
+webServerEnv.VITE_SUPABASE_ANON_KEY =
+    process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY ?? ''
+webServerEnv.VITE_SUPABASE_PUBLISHABLE_KEY = ''
+webServerEnv.VITE_STORAGE_BUCKET_DESIGNS =
+    process.env.VITE_STORAGE_BUCKET_DESIGNS ?? 'invitation-designs'
+
+export default defineConfig({
+    testDir: './e2e',
+    globalSetup: './e2e/global-setup.ts',
+    fullyParallel: true,
+    retries: process.env.CI ? 2 : 0,
+    reporter: process.env.CI
+        ? [['github'], ['html', { open: 'never' }]]
+        : [['list'], ['html', { open: 'never' }]],
+    use: {
+        baseURL,
+        trace: 'retain-on-failure',
+        screenshot: 'only-on-failure',
+        ...devices['Desktop Chrome'],
+    },
+    projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+    webServer: {
+        command:
+            'npm run build && npm run preview -- --host 127.0.0.1 --port 3000 --strictPort',
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+        env: webServerEnv,
+    },
+})
