@@ -348,7 +348,25 @@ jobs:
           version: 3.4.0
 
       - name: Start local Supabase
-        run: supabase start
+        run: 
+        set -e
+          for attempt in 1 2 3; do
+            echo "Attempt ${attempt}: starting Supabase stack..."
+            docker ps -aq --filter "name=supabase" | xargs -r docker rm -f || true
+            for port in 54321 54322 54323 54324; do
+              sudo fuser -k "${port}/tcp" 2>/dev/null || true
+            done
+            sleep 2
+            if supabase start; then
+              echo "Supabase started successfully on attempt ${attempt}."
+              exit 0
+            fi
+            echo "::warning::supabase start failed on attempt ${attempt}, cleaning up and retrying..."
+            supabase stop --no-backup || true
+            sleep 5
+          done
+          echo "::error::supabase start failed after 3 attempts."
+          exit 1
 
       - name: Reset local database and apply seed
         run: supabase db reset
