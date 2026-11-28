@@ -1,8 +1,8 @@
 BEGIN;
 SELECT no_plan();
-INSERT INTO public.events (id, organizer_id, title, slug, starts_at, ends_at, capacity, visibility_mode, status)
+INSERT INTO public.events (id, organizer_id, title, slug, starts_at, ends_at, rsvp_deadline, capacity, visibility_mode, status)
 VALUES ('26100000-0000-0000-0000-000000000098', '11111111-1111-1111-1111-111111111112',
-  'Other organizer event', 'audit-other-organizer', now() + interval '1 day', now() + interval '2 days', 10, 'invite_only', 'draft');
+  'Other organizer event', 'audit-other-organizer', now() + interval '1 day', now() + interval '2 days', now() + interval '12 hours', 10, 'invite_only', 'draft');
 -- Matching actor_id must never bypass event ownership.
 INSERT INTO public.audit_log_entries (id, actor_type, actor_id, action, entity_type, entity_id)
 VALUES ('26100000-0000-0000-0000-000000000098', 'organizer', '11111111-1111-1111-1111-111111111111',

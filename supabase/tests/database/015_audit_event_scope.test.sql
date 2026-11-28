@@ -1,6 +1,6 @@
 BEGIN;
 SELECT no_plan();
-SELECT has_column('public', 'audit_log_entries', 'event_id');
+SELECT has_column('public', 'audit_log_entries', 'event_id', 'audit entries have durable event attribution');
 INSERT INTO public.audit_log_entries (id, actor_type, action, entity_type, entity_id)
 VALUES ('26100000-0000-0000-0000-000000000001', 'system', 'event.test', 'event', '55555555-5555-5555-5555-555555555555');
 SELECT is((SELECT event_id FROM public.audit_log_entries WHERE id = '26100000-0000-0000-0000-000000000001'),
