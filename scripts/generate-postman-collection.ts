@@ -549,6 +549,13 @@ const organizerSubfolders = [
         url: '{{baseUrl}}/rest/v1/email_logs?event_id=eq.{{eventId}}&select=*',
       },
       {
+        name: 'List Event Audit Page',
+        description: 'Authorized event-scoped audit feed, newest first. For subsequent pages send p_before_created_at and p_before_id from next_cursor. Refresh without a cursor.',
+        method: 'POST' as const,
+        url: '{{baseUrl}}/rest/v1/rpc/list_event_audit_entries',
+        body: { p_event_id: '{{eventId}}', p_limit: 50 },
+      },
+      {
         name: 'List Audit Log Entries',
         description: 'Lists audit log entries recording critical mutations.',
         method: 'GET' as const,
