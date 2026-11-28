@@ -208,6 +208,7 @@ async function toApiError(response: Response): Promise<ApiError> {
 // ─── Request core ─────────────────────────────────────────────────────────────
 
 export interface RequestOptions {
+    signal?: AbortSignal;
     /** Query parameters — values are URL-encoded; pass PostgREST filters pre-built (e.g. `eq.<uuid>`). */
     query?: Record<string, string | number | undefined>;
     /** Extra headers (e.g. `Prefer`). */
@@ -268,6 +269,7 @@ async function request<TResponse>(
     }
 
     const response = await fetch(buildUrl(path, query), {
+        signal: options.signal,
         method,
         headers: requestHeaders,
         body: requestBody,
@@ -715,6 +717,14 @@ export function listEmailLogs(
     return request('GET', '/rest/v1/email_logs', {
         query: { event_id: `eq.${eventId}` },
     });
+}
+
+export type EventAuditPage = Ok<operations['listEventAuditEntries']>;
+export type EventAuditCursor = NonNullable<EventAuditPage['next_cursor']>;
+export type EventAuditRequest = operations['listEventAuditEntries']['requestBody']['content']['application/json'];
+
+export function listEventAuditEntries(body: EventAuditRequest, signal?: AbortSignal): Promise<EventAuditPage> {
+    return request('POST', '/rest/v1/rpc/list_event_audit_entries', { body, signal });
 }
 
 /** GET /rest/v1/audit_log_entries — list audit log entries. */

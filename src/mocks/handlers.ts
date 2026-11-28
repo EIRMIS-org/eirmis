@@ -1012,6 +1012,37 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.post('*/rest/v1/rpc/list_event_audit_entries', async ({ request }) => {
+    if (!hasAuth(request)) return unauthorized();
+    const body = await request.json() as {
+      p_event_id?: string; p_limit?: number;
+      p_before_created_at?: string | null; p_before_id?: string | null;
+    };
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const limit = body.p_limit === undefined ? 50 : body.p_limit;
+    const before = body.p_before_created_at;
+    const beforeId = body.p_before_id;
+    if (!uuid.test(body.p_event_id ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        (before == null) !== (beforeId == null) ||
+        (before != null && (!Number.isFinite(Date.parse(before)) || !uuid.test(beforeId ?? '')))) {
+      return HttpResponse.json(errorBody('22023', 'Invalid event or pagination parameters'), { status: 400 });
+    }
+    const event = mockEvents.find((row) => row.id === body.p_event_id);
+    if (request.headers.get('Authorization') !== 'Bearer fake-organizer-jwt' || event?.organizer_id !== UUID.ORGANIZER) {
+      return HttpResponse.json(errorBody('42501', 'Event not accessible'), { status: 403 });
+    }
+    const scoped = exampleAuditEntries.map((row) => ({ ...row,
+      event_id: row.event_id ?? (['attendee', 'invitation_design'].includes(row.entity_type) ? UUID.EVENT : null),
+    })).filter((row) => row.event_id === body.p_event_id);
+    const ordered = scoped.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
+    const eligible = ordered.filter((row) => before == null || Date.parse(row.created_at) < Date.parse(before) ||
+      (Date.parse(row.created_at) === Date.parse(before) && row.id < beforeId!));
+    const entries = eligible.slice(0, limit);
+    const last = entries.at(-1);
+    return HttpResponse.json({ entries, next_cursor: eligible.length > limit && last
+      ? { created_at: last.created_at, id: last.id } : null });
+  }),
+
   // ═══ PostgREST: email_logs & audit_log_entries ═══
   http.get("*/rest/v1/email_logs", ({ request }) => {
     if (!hasAuth(request)) return unauthorized();
