@@ -27,6 +27,7 @@ on:
       - main
       - staging
       - develop
+      - feat/m5-deployment
 
 # Cancel in-progress runs for the same ref so a force-push doesn't queue
 # a second run behind the first.
