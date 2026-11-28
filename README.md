@@ -181,6 +181,36 @@ supabase functions serve                # run Edge Functions locally
 ```
 Configure Supabase Auth locally to match production: Google provider with no domain allowlist, email OTP/magic-link provider enabled, and custom SMTP pointed at Resend. Run `supabase gen types typescript` again after every schema-changing migration.
 
+### Running E2E tests locally
+
+Prerequisites: Node.js 22.13+, Docker, and the Supabase CLI. Start and seed only
+the local Supabase stack, then run Playwright. The Playwright config reads
+missing keys from the local CLI in memory; no `.env` or other key file is
+created, and any key variables already set by CI take priority:
+
+```powershell
+supabase start
+supabase db reset
+npm run test:e2e
+```
+
+The Playwright web server builds and previews the app at
+`http://127.0.0.1:3000` with `VITE_USE_MOCK=false`; the production preview keeps
+the development-only MSW worker disabled. If local Supabase is not running, the
+test command exits with a `run supabase start first` message. The local values
+let Node-side fixtures create isolated sessions for the synthetic seeded users.
+The service-role key is never passed to Vite or the browser. Tests can request
+`organizerPage`, `adminPage`, `staffPage`, or `guestPage` from
+`e2e/fixtures.ts`; each fixture creates and closes its own browser context.
+
+The `mailpit` fixture provides `checkpoint()` and
+`waitForMagicLink({ recipient, checkpoint })`; use a unique synthetic email per
+parallel test. The app currently has simulated role selection, not real
+Supabase Auth or a guest magic-link request flow. The organizer smoke therefore
+checks the existing mock-auth route, while real-auth and Mailpit-flow coverage
+remains marked `test.fixme` until those app flows land. Local E2E tests never
+connect to remote Supabase or automate Google OAuth.
+
 ### Generating the API Client
 
 The typed client is generated from the contract, not written by hand:
@@ -225,7 +255,7 @@ The app runs at `http://localhost:5173`.
 | `npm run test:deno` | Deno Edge Function tests (`supabase/functions/**/*_test.ts`) |
 | `npm run test:db` | pgTAP database tests (`supabase test db`) |
 | `npm run test:db:concurrency` | Capacity concurrency integration tests (PowerShell + local Supabase) |
-| `npm run test:e2e` | End-to-end tests (Playwright — deferred to M5; see §11) |
+| `npm run test:e2e` | Playwright E2E tests against local Supabase (see [Running E2E tests locally](#running-e2e-tests-locally)) |
 | `npm run contract:lint` | Lint `contract/openapi.yaml` (`redocly lint`) |
 | `npm run contract:gen` | Regenerate the typed API client from the contract |
 | `npm run contract:check` | Fail if the generated client is stale or PostgREST has drifted from the contract |
