@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+    createReminderSchedule,
     deleteReminderSchedule,
     listReminderSchedules,
     upsertReminderSchedule,
@@ -13,6 +14,15 @@ export function useReminderSchedules(eventId: string) {
         queryKey: qk.listReminderSchedules(eventId),
         queryFn: () => listReminderSchedules(eventId),
     });
+}
+
+export function useCreateReminderSchedule() {
+    return useApiMutation(
+        (body: Parameters<typeof createReminderSchedule>[0]) =>
+            createReminderSchedule(body),
+        [qk.listReminderSchedulesPrefix()],
+        'Reminder schedule saved',
+    );
 }
 
 export function useUpsertReminderSchedule() {

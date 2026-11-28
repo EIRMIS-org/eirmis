@@ -13,8 +13,9 @@ import { server } from "@/mocks/server";
 import { RemindersTab } from "./reminders-tab";
 
 const EVENT_ID = "55555555-5555-5555-5555-555555555555";
+const OTHER_EVENT_ID = "55555555-5555-5555-5555-555555555599";
 
-function renderRemindersTab() {
+function renderRemindersTab(eventId = EVENT_ID) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -24,7 +25,7 @@ function renderRemindersTab() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <RemindersTab eventId={EVENT_ID} />
+      <RemindersTab eventId={eventId} />
     </QueryClientProvider>,
   );
 }
@@ -85,7 +86,7 @@ describe("RemindersTab", () => {
     ).toBeInTheDocument();
   });
 
-  it("creates a new reminder schedule and updates the list", async () => {
+  it("creates a new reminder schedule without merging duplicates and updates the list", async () => {
     setRole("organizer");
     const posts: Request[] = [];
     server.events.on("request:start", ({ request }) => {
@@ -113,8 +114,114 @@ describe("RemindersTab", () => {
       expect(screen.getByText("10:30")).toBeInTheDocument();
     });
     expect(posts).toHaveLength(1);
-    expect(posts[0].headers.get("Prefer")).toBe("resolution=merge-duplicates,return=representation");
-    expect(new URL(posts[0].url).searchParams.get("on_conflict")).toBe("event_id,days_before_event");
+    expect(posts[0].headers.get("Prefer")).toBe("return=representation");
+    expect(posts[0].headers.get("Prefer")).not.toContain("resolution=merge-duplicates");
+    expect(new URL(posts[0].url).searchParams.get("on_conflict")).toBeNull();
+  });
+
+  it("prevents silent overwrite on duplicate day, offers explicit edit, and supports cancel without changing data", async () => {
+    setRole("organizer");
+    const before = await listReminderSchedules(EVENT_ID);
+    const user = userEvent.setup();
+    renderRemindersTab();
+
+    await screen.findByText("7 days before");
+
+    // 1. Duplicate day (default 3 days before, or entering 7 days before)
+    await user.click(screen.getByRole("button", { name: /add schedule/i }));
+    const daysInput = screen.getByLabelText(/days before event/i);
+    await user.clear(daysInput);
+    await user.type(daysInput, "7");
+
+    expect(
+      await screen.findByText("A reminder already exists for this day."),
+    ).toBeInTheDocument();
+
+    // Cancel without mutating data
+    await user.click(screen.getByRole("button", { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await listReminderSchedules(EVENT_ID)).toEqual(before);
+
+    // 2. Open duplicate again and choose explicit Edit flow
+    await user.click(screen.getByRole("button", { name: /add schedule/i }));
+    const daysInputAgain = screen.getByLabelText(/days before event/i);
+    await user.clear(daysInputAgain);
+    await user.type(daysInputAgain, "7");
+
+    await user.click(
+      await screen.findByRole("button", { name: /edit existing reminder/i }),
+    );
+
+    const timeInput = screen.getByLabelText(/send time/i);
+    await user.clear(timeInput);
+    await user.type(timeInput, "14:15");
+    await user.click(screen.getByRole("button", { name: /save schedule/i }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("14:15")).toBeInTheDocument();
+    const after = await listReminderSchedules(EVENT_ID);
+    expect(after).toHaveLength(before.length);
+    expect(after[0].send_time_of_day).toBe("14:15");
+  });
+
+  it("does not report cross-event conflicts for a different event", async () => {
+    setRole("organizer");
+    const user = userEvent.setup();
+    renderRemindersTab(OTHER_EVENT_ID);
+
+    expect(
+      await screen.findByText("No reminder schedules configured yet"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /add reminder schedule/i }));
+    const daysInput = screen.getByLabelText(/days before event/i);
+    await user.clear(daysInput);
+    await user.type(daysInput, "7");
+
+    expect(
+      screen.queryByText("A reminder already exists for this day."),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /save schedule/i }));
+    await waitFor(() => {
+      expect(screen.getByText("7 days before")).toBeInTheDocument();
+    });
+    expect(await listReminderSchedules(OTHER_EVENT_ID)).toHaveLength(1);
+  });
+
+  it("handles server-side 409 conflict without implying false success", async () => {
+    setRole("organizer");
+    const errorToast = vi.spyOn(toast, "error");
+    const before = await listReminderSchedules(EVENT_ID);
+    server.use(
+      http.post("*/rest/v1/reminder_schedules", () =>
+        HttpResponse.json(
+          {
+            code: "23505",
+            message: "A reminder already exists for this day.",
+            details: null,
+            hint: null,
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderRemindersTab();
+    await screen.findByText("7 days before");
+
+    await user.click(screen.getByRole("button", { name: /add schedule/i }));
+    await user.click(screen.getByRole("button", { name: /save schedule/i }));
+
+    await waitFor(() => {
+      expect(errorToast).toHaveBeenCalledWith(
+        "A reminder already exists for this day.",
+        expect.anything(),
+      );
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(await listReminderSchedules(EVENT_ID)).toEqual(before);
   });
 
   it("saves a seconds-format reminder untouched, then edits its time and day by ID", async () => {

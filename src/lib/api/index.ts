@@ -381,6 +381,15 @@ export function listReminderSchedules(
 }
 
 /** POST /rest/v1/reminder_schedules â€” create/upsert a reminder schedule. */
+/** POST /rest/v1/reminder_schedules — create a reminder schedule without merging duplicates. */
+export function createReminderSchedule(
+    body: ReminderScheduleUpsert,
+): Promise<Ok<operations['upsertReminderSchedule']>> {
+    return request('POST', '/rest/v1/reminder_schedules', {
+        body,
+        headers: { Prefer: 'return=representation' },
+    });
+}
 export function upsertReminderSchedule(
     body: ReminderScheduleUpsert,
 ): Promise<Ok<operations['upsertReminderSchedule']>> {
@@ -912,6 +921,7 @@ const api = {
     createEvent,
     updateEvent,
     listReminderSchedules,
+    createReminderSchedule,
     upsertReminderSchedule,
     updateReminderSchedule,
     deleteReminderSchedule,
