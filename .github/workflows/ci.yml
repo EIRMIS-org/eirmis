@@ -348,7 +348,7 @@ jobs:
           version: 3.4.0
 
       - name: Start local Supabase
-        run: 
+        run: |
           set -e
           for attempt in 1 2 3; do
             echo "Attempt ${attempt}: starting Supabase stack..."
