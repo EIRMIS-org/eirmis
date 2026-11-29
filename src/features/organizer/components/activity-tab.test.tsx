@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setRole, type EventAuditPage } from '@/lib/api';
 import { qk } from '@/lib/api/query-keys';
 import { server } from '@/mocks/server';
+import { resetMockOrganizerState } from '@/mocks/handlers';
 import { ActivityTab } from './activity-tab';
 
 const EVENT = '55555555-5555-5555-5555-555555555555';
@@ -25,12 +26,12 @@ function setup(initialEvent = EVENT) {
   return { client, switchEvent: (id: string) => view.rerender(tree(id)) };
 }
 beforeAll(() => server.listen());
-afterEach(() => { cleanup(); server.resetHandlers(); vi.useRealTimers(); });
+beforeEach(() => { setRole('organizer'); resetMockOrganizerState(); });
+afterEach(() => { cleanup(); server.resetHandlers(); resetMockOrganizerState(); setRole('organizer'); vi.useRealTimers(); });
 afterAll(() => server.close());
 
 describe('Activity audit feed', () => {
   it('loads event-scoped pages without fetching membership or broad audit feeds', async () => {
-    setRole('organizer');
     const requests: Record<string, unknown>[] = [];
     const broad = vi.fn(() => HttpResponse.json([]));
     server.use(http.get('*/rest/v1/audit_log_entries', broad),
@@ -184,5 +185,40 @@ describe('Activity audit feed', () => {
     await waitFor(() => expect(requests).toEqual([EVENT, OTHER]));
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     await waitFor(() => expect(requests).toEqual([EVENT, OTHER, OTHER]));
+  });
+});
+
+describe('Activity email delivery logs', () => {
+  it('shows loading then renders delivery rows', async () => {
+    setup();
+    expect(screen.getByLabelText('Loading email logs')).toBeInTheDocument();
+    const recipient = await screen.findByText('guest@example.com');
+    const row = within(recipient.closest('tr')!);
+    expect(row.getByText('rsvp_confirmation')).toBeInTheDocument();
+    expect(row.getByText('sent')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading email logs')).not.toBeInTheDocument();
+  });
+
+  it('shows an email error and retries successfully without hiding audit history', async () => {
+    let fail = true;
+    server.use(http.get('*/rest/v1/email_logs', () => fail
+      ? HttpResponse.json({ message: 'Unavailable' }, { status: 500 })
+      : HttpResponse.json([])));
+    setup();
+    await screen.findByText('Unable to load email delivery logs.');
+    await screen.findByText('attendee.approved');
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('No emails sent for this event yet');
+    expect(screen.queryByText('Unable to load email delivery logs.')).not.toBeInTheDocument();
+    expect(screen.getByText('attendee.approved')).toBeInTheDocument();
+  });
+
+  it('shows the empty state for a successful empty email response', async () => {
+    server.use(http.get('*/rest/v1/email_logs', () => HttpResponse.json([])));
+    setup();
+    await screen.findByText('No emails sent for this event yet');
+    expect(screen.queryByLabelText('Loading email logs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unable to load email delivery logs.')).not.toBeInTheDocument();
   });
 });
