@@ -21,7 +21,8 @@ export function useCreateReminderSchedule() {
         (body: Parameters<typeof createReminderSchedule>[0]) =>
             createReminderSchedule(body),
         [qk.listReminderSchedulesPrefix()],
-        'Reminder schedule saved',
+        'Reminder schedule created',
+        { showErrorToast: false },
     );
 }
 

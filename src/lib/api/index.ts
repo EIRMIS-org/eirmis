@@ -380,8 +380,7 @@ export function listReminderSchedules(
     });
 }
 
-/** POST /rest/v1/reminder_schedules â€” create/upsert a reminder schedule. */
-/** POST /rest/v1/reminder_schedules — create a reminder schedule without merging duplicates. */
+/** POST /rest/v1/reminder_schedules - create a reminder schedule without merging duplicates. */
 export function createReminderSchedule(
     body: ReminderScheduleUpsert,
 ): Promise<Ok<operations['upsertReminderSchedule']>> {
@@ -390,6 +389,8 @@ export function createReminderSchedule(
         headers: { Prefer: 'return=representation' },
     });
 }
+
+/** POST /rest/v1/reminder_schedules - create/upsert a reminder schedule. */
 export function upsertReminderSchedule(
     body: ReminderScheduleUpsert,
 ): Promise<Ok<operations['upsertReminderSchedule']>> {

@@ -7,7 +7,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { toast } from "sonner";
 import type { z } from "zod";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,21 @@ function isConflictError(err: unknown): boolean {
   return candidate.status === 409 || candidate.code === "23505";
 }
 
+function getErrorToastPayload(error: unknown): {
+  title: string;
+  description?: string;
+} {
+  if (error instanceof ApiError) {
+    const description =
+      [error.details, error.hint].filter(Boolean).join(" - ") || undefined;
+    return { title: error.message, description };
+  }
+  return {
+    title: "Request failed",
+    description: error instanceof Error ? error.message : undefined,
+  };
+}
+
 export function RemindersTab({ eventId }: RemindersTabProps) {
   const schedulesQuery = useReminderSchedules(eventId);
   const createSchedule = useCreateReminderSchedule();
@@ -73,6 +89,7 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
   const isSaving = createSchedule.isPending || updateSchedule.isPending;
   const deleteSchedule = useDeleteReminderSchedule();
 
+  const [prevEventId, setPrevEventId] = useState(eventId);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] =
     useState<ReminderScheduleRow | null>(null);
@@ -83,13 +100,20 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
   const [conflictTarget, setConflictTarget] =
     useState<ReminderScheduleRow | null>(null);
 
+  if (prevEventId !== eventId) {
+    setPrevEventId(eventId);
+    setIsDialogOpen(false);
+    setEditingSchedule(null);
+    setDeleteTarget(null);
+    setConflictNotice(null);
+    setConflictTarget(null);
+  }
+
   const {
     control,
     register,
     handleSubmit,
     reset,
-    watch,
-    getValues,
     formState: { errors, isSubmitting },
   } = useForm<ReminderFormInput, unknown, ReminderScheduleUpsert>({
     resolver: reminderScheduleUpsertResolver,
@@ -101,8 +125,9 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
     },
   });
 
-  const watchedDays = watch("days_before_event");
+  const watchedDays = useWatch({ control, name: "days_before_event" });
   const schedules = schedulesQuery.data ?? [];
+  const isAddDisabled = schedulesQuery.isPending || schedulesQuery.isError;
 
   const matchingExistingSchedule = !editingSchedule
     ? schedules.find(
@@ -111,11 +136,6 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
           item.days_before_event === Number(watchedDays),
       ) ?? null
     : null;
-
-  useEffect(() => {
-    setConflictNotice(null);
-    setConflictTarget(null);
-  }, [eventId, watchedDays, isDialogOpen]);
 
   useEffect(() => {
     if (!isDialogOpen) return;
@@ -136,59 +156,61 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
     }
   }, [editingSchedule, eventId, isDialogOpen, reset]);
 
-  const openCreateDialog = () => {
+  const clearConflictState = () => {
     setConflictNotice(null);
     setConflictTarget(null);
+  };
+
+  const handleDialogOpenChange = (open: boolean) => {
+    clearConflictState();
+    setIsDialogOpen(open);
+    if (!open) {
+      setEditingSchedule(null);
+    }
+  };
+
+  const openCreateDialog = () => {
+    clearConflictState();
     setEditingSchedule(null);
     setIsDialogOpen(true);
   };
 
   const openEditDialog = (schedule: ReminderScheduleRow) => {
-    setConflictNotice(null);
-    setConflictTarget(null);
+    clearConflictState();
     setEditingSchedule(schedule);
     setIsDialogOpen(true);
   };
 
   const handleEditExistingSchedule = (existing: ReminderScheduleRow) => {
-    const currentSendTime = getValues("send_time_of_day");
-    const currentEnabled = getValues("enabled");
-    setConflictNotice(null);
-    setConflictTarget(null);
-    setEditingSchedule(existing);
-    reset({
-      event_id: eventId,
-      days_before_event: existing.days_before_event,
-      send_time_of_day:
-        typeof currentSendTime === "string" && currentSendTime.trim().length > 0
-          ? currentSendTime
-          : existing.send_time_of_day,
-      enabled:
-        typeof currentEnabled === "boolean"
-          ? currentEnabled
-          : existing.enabled,
-    });
+    openEditDialog(existing);
   };
 
   const activeDuplicate = matchingExistingSchedule ?? conflictTarget;
+  const isSaveDisabled =
+    isSubmitting || isSaving || (!editingSchedule && Boolean(activeDuplicate));
 
-  const onSubmit = (values: ReminderScheduleUpsert) => {
+  const daysFieldRegistration = register("days_before_event", {
+    valueAsNumber: true,
+  });
+
+  const onSubmit = async (values: ReminderScheduleUpsert) => {
     const body = {
       days_before_event: values.days_before_event,
       send_time_of_day: values.send_time_of_day ?? "09:00",
       enabled: values.enabled ?? true,
     };
-    const callbacks = {
-      onSuccess: () => {
-        setConflictNotice(null);
-        setConflictTarget(null);
-        setIsDialogOpen(false);
-        setEditingSchedule(null);
-      },
-    };
 
     if (editingSchedule) {
-      updateSchedule.mutate({ id: editingSchedule.id, body }, callbacks);
+      updateSchedule.mutate(
+        { id: editingSchedule.id, body },
+        {
+          onSuccess: () => {
+            clearConflictState();
+            setIsDialogOpen(false);
+            setEditingSchedule(null);
+          },
+        },
+      );
       return;
     }
 
@@ -205,24 +227,36 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
       return;
     }
 
-    createSchedule.mutate(
-      { event_id: eventId, ...body },
-      {
-        ...callbacks,
-        onError: (error) => {
-          if (isConflictError(error)) {
-            const latestMatch =
-              (schedulesQuery.data ?? []).find(
-                (item) =>
-                  item.event_id === eventId &&
-                  item.days_before_event === values.days_before_event,
-              ) ?? null;
-            setConflictTarget(latestMatch);
-            setConflictNotice("A reminder already exists for this day.");
+    try {
+      await createSchedule.mutateAsync({ event_id: eventId, ...body });
+      clearConflictState();
+      setIsDialogOpen(false);
+      setEditingSchedule(null);
+    } catch (error) {
+      if (isConflictError(error)) {
+        let latestSchedules = schedulesQuery.data ?? [];
+        try {
+          const refetched = await schedulesQuery.refetch();
+          if (refetched.data) {
+            latestSchedules = refetched.data;
           }
-        },
-      },
-    );
+        } catch {
+          // Keep existing form state and show conflict notice even if refetch fails.
+        }
+        const latestMatch =
+          latestSchedules.find(
+            (item) =>
+              item.event_id === eventId &&
+              item.days_before_event === values.days_before_event,
+          ) ?? null;
+        setConflictTarget(latestMatch);
+        setConflictNotice("A reminder already exists for this day.");
+        return;
+      }
+
+      const payload = getErrorToastPayload(error);
+      toast.error(payload.title, { description: payload.description });
+    }
   };
 
   const confirmDelete = () => {
@@ -278,7 +312,12 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
             Add automated email reminders to notify accepted guests before the
             event starts.
           </p>
-          <Button className="mt-4" size="sm" onClick={openCreateDialog}>
+          <Button
+            className="mt-4"
+            size="sm"
+            disabled={isAddDisabled}
+            onClick={openCreateDialog}
+          >
             <Plus className="h-4 w-4" />
             Add reminder schedule
           </Button>
@@ -355,7 +394,7 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
               event.
             </CardDescription>
           </div>
-          <Button onClick={openCreateDialog}>
+          <Button disabled={isAddDisabled} onClick={openCreateDialog}>
             <Plus className="h-4 w-4" />
             Add schedule
           </Button>
@@ -363,7 +402,7 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
         <CardContent>{renderContent()}</CardContent>
       </Card>
 
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <Dialog open={isDialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -389,7 +428,11 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
               min={1}
               max={365}
               error={errors.days_before_event?.message}
-              {...register("days_before_event", { valueAsNumber: true })}
+              {...daysFieldRegistration}
+              onChange={(event) => {
+                clearConflictState();
+                void daysFieldRegistration.onChange(event);
+              }}
             />
 
             {(conflictNotice || matchingExistingSchedule) && !editingSchedule && (
@@ -454,15 +497,15 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsDialogOpen(false)}
+                onClick={() => handleDialogOpenChange(false)}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                disabled={isSubmitting || isSaving}
+                disabled={isSaveDisabled}
               >
-                {isSaving ? "Saving…" : "Save schedule"}
+                {isSaving ? "Saving..." : "Save schedule"}
               </Button>
             </DialogFooter>
           </form>
@@ -500,7 +543,7 @@ export function RemindersTab({ eventId }: RemindersTabProps) {
               disabled={deleteSchedule.isPending}
               onClick={confirmDelete}
             >
-              {deleteSchedule.isPending ? "Deleting…" : "Delete schedule"}
+              {deleteSchedule.isPending ? "Deleting..." : "Delete schedule"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,5 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API_BASE, listReminderSchedules, setRole, updateReminderSchedule, upsertReminderSchedule } from './index';
+import {
+    API_BASE,
+    createReminderSchedule,
+    listReminderSchedules,
+    setRole,
+    updateReminderSchedule,
+    upsertReminderSchedule,
+} from './index';
 import { server } from '@/mocks/server';
 import { resetMockOrganizerState } from '@/mocks/handlers';
 
@@ -18,6 +25,48 @@ describe('reminder schedule transport', () => {
         expect(await listReminderSchedules(eventId)).toEqual([
             { ...original, days_before_event: 4, send_time_of_day: '10:30:15' }, ...remaining,
         ]);
+    });
+
+    it('creates a new reminder schedule directly and returns 409 on duplicate day without modifying rows', async () => {
+        const before = await listReminderSchedules(eventId);
+        const [created] = await createReminderSchedule({
+            event_id: eventId,
+            days_before_event: 3,
+            send_time_of_day: '08:30',
+            enabled: true,
+        });
+        expect(created).toMatchObject({
+            event_id: eventId,
+            days_before_event: 3,
+            send_time_of_day: '08:30',
+            enabled: true,
+        });
+        expect(await listReminderSchedules(eventId)).toHaveLength(before.length + 1);
+
+        const afterCreate = await listReminderSchedules(eventId);
+        await expect(
+            createReminderSchedule({
+                event_id: eventId,
+                days_before_event: 3,
+                send_time_of_day: '12:00',
+                enabled: false,
+            }),
+        ).rejects.toMatchObject({ status: 409, code: '23505' });
+        expect(await listReminderSchedules(eventId)).toEqual(afterCreate);
+    });
+
+    it('keeps createReminderSchedule independent across different events', async () => {
+        const otherEvent = '55555555-5555-5555-5555-555555555599';
+        const beforeMain = await listReminderSchedules(eventId);
+        const [createdOther] = await createReminderSchedule({
+            event_id: otherEvent,
+            days_before_event: 7,
+            send_time_of_day: '09:00',
+            enabled: true,
+        });
+        expect(createdOther.event_id).toBe(otherEvent);
+        expect(await listReminderSchedules(otherEvent)).toEqual([createdOther]);
+        expect(await listReminderSchedules(eventId)).toEqual(beforeMain);
     });
 
     it('merges creates by event/day while keeping different events independent', async () => {
@@ -61,4 +110,3 @@ describe('reminder schedule transport', () => {
             .rejects.toMatchObject({ status: 401 });
     });
 });
-
