@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/mocks/server';
 import { resetMockOrganizerState } from '@/mocks/handlers';
-import { listAuditLogEntries, listEventAuditEntries, setRole, updateOrganizerStatus } from './index';
+import api, { listAuditLogEntries, listEventAuditEntries, setRole, updateOrganizerStatus } from './index';
 
 const event = '55555555-5555-5555-5555-555555555555';
 beforeAll(() => server.listen());
@@ -9,6 +9,9 @@ beforeEach(() => { setRole('organizer'); resetMockOrganizerState(); });
 afterEach(() => { server.resetHandlers(); setRole('organizer'); resetMockOrganizerState(); });
 afterAll(() => server.close());
 describe('event audit API', () => {
+    it('exposes event audit reads through the default client', () => {
+        expect(api.listEventAuditEntries).toBe(listEventAuditEntries);
+    });
     it('keeps profile updates in the general feed but out of event history, and resets mutations', async () => {
         const original = await listAuditLogEntries();
         await updateOrganizerStatus('11111111-1111-1111-1111-111111111111', 'active');

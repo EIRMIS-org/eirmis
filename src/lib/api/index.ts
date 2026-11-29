@@ -948,6 +948,7 @@ const api = {
     deleteCheckInAssignment,
     listEmailLogs,
     listAuditLogEntries,
+    listEventAuditEntries,
     getOrganizerProfile,
     updateOrganizerProfile,
     uploadInvitationHtml,
