@@ -1367,13 +1367,62 @@ describe("check-in staff portal hardening", () => {
 
         await waitFor(() => {
           expect(
+            screen.getByText("Not Assigned to Event"),
+          ).toBeInTheDocument();
+          expect(
             screen.getByText(/staff is not assigned to this event\./i),
           ).toBeInTheDocument();
+          expect(
+            screen.getByText("Ask the organizer to assign you to this event."),
+          ).toBeInTheDocument();
         });
+        expect(
+          screen.queryByText(/override requires organizer approval/i),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: /manual override/i }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText("0 OK / 1 total")).toBeInTheDocument();
         expect(errorSpy).not.toHaveBeenCalled();
       } finally {
         errorSpy.mockRestore();
       }
+    });
+
+    it('renders actionable assignment guidance for "Not Assigned to Event" without override controls', () => {
+      renderWithProviders(
+        <ScanOutcomeDisplay
+          data={{
+            status: "unauthorized",
+            ticketCode: "unassigned-tok",
+          }}
+          onReset={vi.fn()}
+          onManualSearch={vi.fn()}
+        />,
+        "/staff",
+      );
+
+      const alertRegion = screen.getByRole("alert");
+      expect(alertRegion).toHaveAttribute("aria-live", "assertive");
+      expect(
+        within(alertRegion).getByRole("heading", {
+          name: "Not Assigned to Event",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(alertRegion).getByText("You're not assigned to this event."),
+      ).toBeInTheDocument();
+      expect(
+        within(alertRegion).getByText(
+          "Ask the organizer to assign you to this event.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/override requires organizer approval/i),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /override/i }),
+      ).not.toBeInTheDocument();
     });
 
     it("handles 200 accepted, 200 duplicate, 200 invalid token, 422 wrong event, 422 invalid QR, and 403 unauthorized in scanResultReducer", () => {

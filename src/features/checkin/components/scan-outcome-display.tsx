@@ -9,7 +9,7 @@
  * - already-checked-in → duplicate (amber)
  * - invalid-token → rejected (red)
  * - wrong-event → warning/rejected (red/amber)
- * - capacity-full → rejected (red) with manual search action
+ * - unauthorized → rejected (red)
  */
 
 import { ScanResult, type ScanStatus as DomainScanStatus } from '@/components/eirmis/scan-result'
@@ -78,7 +78,7 @@ export function ScanOutcomeDisplay({
             status = 'rejected'
             title = 'Not Assigned to Event'
             subtitle = data.message || "You're not assigned to this event."
-            notes = 'Override requires organizer approval or manual check-in verification.'
+            notes = 'Ask the organizer to assign you to this event.'
             break
     }
 
@@ -94,7 +94,7 @@ export function ScanOutcomeDisplay({
                 scannedAt={data.scannedAt || 'Just now'}
                 notes={notes}
                 onNextScan={onReset}
-                onOverride={onManualSearch}
+                onOverride={data.status === 'unauthorized' ? undefined : onManualSearch}
             />
         </div>
     )
