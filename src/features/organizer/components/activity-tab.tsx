@@ -246,7 +246,9 @@ function ActivityTabContent({ eventId }: ActivityTabProps) {
         <CardContent>
           {auditLogsQuery.isError && auditLogsQuery.data && (
             <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-destructive">
-              Unable to refresh audit history. Previously loaded entries are still shown.
+              {auditLogsQuery.isFetchNextPageError
+                ? 'Unable to load more audit entries. Previously loaded entries are still shown.'
+                : 'Unable to refresh audit history. Previously loaded entries are still shown.'}
               <Button variant="outline" size="sm" disabled={auditLogsQuery.isFetching}
                 onClick={() => void (auditLogsQuery.isFetchNextPageError
                   ? auditLogsQuery.fetchNextPage() : auditLogsQuery.refetch())}>Retry</Button>

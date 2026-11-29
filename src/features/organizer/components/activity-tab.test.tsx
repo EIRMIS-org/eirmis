@@ -117,7 +117,7 @@ describe('Activity audit feed', () => {
     await screen.findByText('valid.history');
     fail = true;
     await act(async () => { await view.client.invalidateQueries({ queryKey: qk.eventAuditPrefix() }); });
-    await screen.findByText(/Previously loaded entries are still shown/);
+    await screen.findByText('Unable to refresh audit history. Previously loaded entries are still shown.');
     expect(screen.getByText('valid.history')).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -139,7 +139,7 @@ describe('Activity audit feed', () => {
     setup();
     await screen.findByText('first.valid');
     await userEvent.click(screen.getByRole('button', { name: 'Load more activity' }));
-    await screen.findByText(/Previously loaded entries/);
+    await screen.findByText('Unable to load more audit entries. Previously loaded entries are still shown.');
     expect(screen.getByText('first.valid')).toBeInTheDocument();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
