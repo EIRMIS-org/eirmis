@@ -324,7 +324,7 @@ const exampleAuditEntry: AuditLogEntry = {
   created_at: "2026-12-10T08:05:00+08:00",
 };
 
-const exampleAuditEntries: AuditLogEntry[] = [
+const initialAuditEntries: AuditLogEntry[] = [
   exampleAuditEntry,
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff02",
@@ -366,6 +366,8 @@ const exampleAuditEntries: AuditLogEntry[] = [
     created_at: "2026-12-15T18:02:00+08:00",
   },
 ];
+
+let exampleAuditEntries = structuredClone(initialAuditEntries);
 
 const exampleReminder2: ReminderSchedule = {
   id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab",
@@ -414,6 +416,7 @@ let mockEmailLogs: EmailLog[] = [
 ];
 
 export function resetMockOrganizerState(): void {
+  exampleAuditEntries = structuredClone(initialAuditEntries);
   mockEvents = [{ ...exampleEvent }];
   mockGuests = [{ ...exampleGuest }, { ...exampleGuest2 }];
   mockInvitation = { ...exampleInvitation };
@@ -1132,6 +1135,7 @@ export const handlers = [
     profile.updated_at = new Date().toISOString();
     const auditEntry: AuditLogEntry = {
       ...exampleAuditEntry,
+      event_id: null,
       id: crypto.randomUUID(),
       actor_type: "system",
       actor_id: null,
