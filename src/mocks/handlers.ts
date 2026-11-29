@@ -17,6 +17,7 @@
 import { http, HttpResponse, delay, type DefaultBodyType } from "msw";
 import type { components } from "../../contract/generated/schema";
 import { resolvePublicKey } from "../lib/api";
+import { compareAuditIds } from './audit-order';
 
 const PUBLIC_KEY = resolvePublicKey();
 
@@ -1039,9 +1040,9 @@ export const handlers = [
       return HttpResponse.json(errorBody('42501', 'Event not accessible'), { status: 403 });
     }
     const scoped = exampleAuditEntries.filter((row) => row.event_id === body.p_event_id);
-    const ordered = scoped.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
+    const ordered = scoped.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || compareAuditIds(b.id, a.id));
     const eligible = ordered.filter((row) => before == null || Date.parse(row.created_at) < Date.parse(before) ||
-      (Date.parse(row.created_at) === Date.parse(before) && row.id < beforeId!));
+      (Date.parse(row.created_at) === Date.parse(before) && compareAuditIds(row.id, beforeId!) < 0));
     const entries = eligible.slice(0, limit);
     const last = entries.at(-1);
     return HttpResponse.json({ entries, next_cursor: eligible.length > limit && last
