@@ -1886,6 +1886,60 @@
               "response": []
             },
             {
+              "name": "List Event Audit Page",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "apikey",
+                    "value": "{{anonKey}}",
+                    "type": "text"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"p_event_id\": \"{{eventId}}\",\n  \"p_limit\": 50\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/rest/v1/rpc/list_event_audit_entries",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "rest",
+                    "v1",
+                    "rpc",
+                    "list_event_audit_entries"
+                  ]
+                },
+                "description": "Authorized event-scoped audit feed, newest first. For subsequent pages send p_before_created_at and p_before_id from next_cursor. Refresh without a cursor."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status code is 2xx\", function () {",
+                      "    pm.response.to.be.success;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "response": []
+            },
+            {
               "name": "List Audit Log Entries",
               "request": {
                 "method": "GET",

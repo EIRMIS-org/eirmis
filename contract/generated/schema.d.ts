@@ -286,6 +286,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/rest/v1/rpc/list_event_audit_entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read one authorized event audit page
+         * @description Requires events.organizer_id to match the authenticated caller. Unknown and unauthorized events both return 403. Filters by durable event_id before pagination, ordered by created_at DESC, id DESC. The exclusive cursor is the last returned row; supply both cursor fields or neither. Newer inserts do not shift subsequent pages. Refresh starts a new first-page traversal. Unattributable legacy and non-event records are excluded. Invalid UUIDs, timestamps, missing event IDs, and invalid pagination return 400.
+         */
+        post: operations["listEventAuditEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rest/v1/organizer_profiles": {
         parameters: {
             query?: never;
@@ -2046,6 +2066,11 @@ export interface components {
         AuditLogEntry: {
             /**
              * Format: uuid
+             * @description Durable event attribution; null for non-event or unresolved historical records.
+             */
+            event_id?: string | null;
+            /**
+             * Format: uuid
              * @example ffffffff-ffff-ffff-ffff-ffffffffffff
              */
             id: string;
@@ -2494,8 +2519,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Resource not found or not accessible to the caller. */
-        NotFound: {
+        /** @description Bad request — invalid query parameters or request body. */
+        BadRequest: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2503,8 +2528,8 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Bad request — invalid query parameters or request body. */
-        BadRequest: {
+        /** @description Resource not found or not accessible to the caller. */
+        NotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3662,6 +3687,56 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    listEventAuditEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    p_event_id: string;
+                    /** @default 50 */
+                    p_limit?: number;
+                    /** Format: date-time */
+                    p_before_created_at?: string | null;
+                    /** Format: uuid */
+                    p_before_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Authorized audit page, with null cursor at the end. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "entries": [],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": {
+                        entries: components["schemas"]["AuditLogEntry"][];
+                        next_cursor: {
+                            /** Format: date-time */
+                            created_at: string;
+                            /** Format: uuid */
+                            id: string;
+                        } | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     adminListOrganizers: {

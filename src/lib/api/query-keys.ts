@@ -1,6 +1,8 @@
 import type { operations } from '../../../contract/generated/schema';
 
 export const qk = {
+    eventAuditPrefix: () => ['listAuditLogEntries', 'event'] as const,
+    eventAudit: (eventId: string, limit: number) => ['listAuditLogEntries', 'event', eventId, { limit }] as const,
     listEventsPrefix: () => ['listEvents'] as const,
     listEvents: (query?: operations['listEvents']['parameters']['query']) =>
         ['listEvents', query] as const,
