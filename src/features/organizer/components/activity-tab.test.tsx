@@ -18,10 +18,10 @@ const page = (action: string, more = false): EventAuditPage => ({
     action, entity_type: 'event', entity_id: EVENT, created_at: '2026-11-01T00:00:00Z' }],
   next_cursor: more ? { created_at: '2026-11-01T00:00:00Z', id: '26100000-0000-0000-0000-000000000001' } : null,
 });
-function setup() {
+function setup(initialEvent = EVENT) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = (eventId: string) => <QueryClientProvider client={client}><ActivityTab eventId={eventId} /></QueryClientProvider>;
-  const view = render(tree(EVENT));
+  const view = render(tree(initialEvent));
   return { client, switchEvent: (id: string) => view.rerender(tree(id)) };
 }
 beforeAll(() => server.listen());
@@ -147,13 +147,25 @@ describe('Activity audit feed', () => {
     expect(cursors).toEqual([undefined, page('', true).next_cursor!.id, page('', true).next_cursor!.id]);
   });
 
-  it('does not request audit data for a missing or malformed event', async () => {
+  it.each(['', 'invalid'])('shows an invalid-event state on initial mount for "%s"', async (eventId) => {
+    const request = vi.fn(() => HttpResponse.json(page('valid')));
+    server.use(http.post(endpoint, request));
+    setup(eventId);
+    expect(screen.getByRole('alert')).toHaveTextContent('Select a valid event');
+    expect(screen.queryByLabelText('Loading audit log entries')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading email logs')).not.toBeInTheDocument();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'invalid'])('replaces old history with an invalid-event state for "%s"', async (eventId) => {
     const request = vi.fn(() => HttpResponse.json(page('valid')));
     server.use(http.post(endpoint, request));
     const view = setup();
     await screen.findByText('valid');
-    view.switchEvent('');
-    view.switchEvent('invalid');
+    view.switchEvent(eventId);
+    expect(screen.getByRole('alert')).toHaveTextContent('Select a valid event');
+    expect(screen.queryByLabelText('Loading audit log entries')).not.toBeInTheDocument();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
     expect(request).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('valid')).not.toBeInTheDocument();

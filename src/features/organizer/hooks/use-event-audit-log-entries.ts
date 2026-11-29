@@ -4,11 +4,13 @@ import { qk } from '@/lib/api/query-keys';
 import { AUDIT_LOG_REFETCH_INTERVAL_MS } from './use-list-audit-log-entries';
 
 export const EVENT_AUDIT_PAGE_SIZE = 50;
+export const isValidActivityEventId = (eventId: string) =>
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId);
 
 export function useEventAuditLogEntries(eventId: string) {
     return useInfiniteQuery<EventAuditPage, Error, InfiniteData<EventAuditPage>, ReturnType<typeof qk.eventAudit>, EventAuditCursor | null>({
         queryKey: qk.eventAudit(eventId, EVENT_AUDIT_PAGE_SIZE),
-        enabled: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId),
+        enabled: isValidActivityEventId(eventId),
         // Inactive event pages must not survive a workspace switch.
         gcTime: 0,
         initialPageParam: null as EventAuditCursor | null,

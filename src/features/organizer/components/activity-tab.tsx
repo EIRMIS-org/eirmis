@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useEventAuditLogEntries } from "@/features/organizer/hooks/use-event-audit-log-entries";
+import { isValidActivityEventId, useEventAuditLogEntries } from "@/features/organizer/hooks/use-event-audit-log-entries";
 import { useListEmailLogs } from "@/features/organizer/hooks/use-list-email-logs";
 
 function emailStatusVariant(status: string) {
@@ -40,6 +40,13 @@ export interface ActivityTabProps {
 }
 
 export function ActivityTab({ eventId }: ActivityTabProps) {
+  if (!isValidActivityEventId(eventId)) {
+    return <div role="alert">Unable to load activity. Select a valid event.</div>;
+  }
+  return <ActivityTabContent eventId={eventId} />;
+}
+
+function ActivityTabContent({ eventId }: ActivityTabProps) {
   const emailLogsQuery = useListEmailLogs(eventId);
   const auditLogsQuery = useEventAuditLogEntries(eventId);
 
