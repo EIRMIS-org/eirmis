@@ -1,4 +1,4 @@
-export type E2ERole = 'organizer' | 'admin' | 'guest' | 'checkin'
+export type E2ERole = 'organizer' | 'admin' | 'checkin'
 
 interface BrowserStorageState {
     cookies: []
@@ -31,16 +31,13 @@ const SEEDED_USERS: Record<E2ERole, SeededUser> = {
         id: '22222222-2222-2222-2222-222222222222',
         email: 'admin@example.com',
     },
-    guest: {
-        id: '33333333-3333-3333-3333-333333333333',
-        email: 'guest@example.com',
-    },
     checkin: {
         id: '44444444-4444-4444-4444-444444444444',
         email: 'staff@example.com',
     },
 }
 
+// Must match the password assigned to seeded Auth users in supabase/seed.sql.
 const SEEDED_PASSWORD = 'password123'
 const LOCAL_SUPABASE_FALLBACK = 'http://127.0.0.1:54321'
 const LOCAL_APP_FALLBACK = 'http://127.0.0.1:3000'
@@ -91,9 +88,10 @@ async function assertResponse(response: Response, operation: string): Promise<vo
 }
 
 /**
- * Creates a real local Auth session for one synthetic seeded role (#215-#218).
- * The service-role key stays in this Node process; only the user's Auth session
- * is placed in browser storage. The current M4 app still reads its mock role key.
+ * Creates a seeded-user password sign-in for non-Guest role fixtures.
+ * The helper writes `sb-127-auth-token` and `eirmis.session.role`, but the app
+ * currently reads only the mock role string. Issues #215-#218 must not assume
+ * real app auth until the app consumes Supabase sessions.
  */
 export async function createLocalRoleStorageState(
     role: E2ERole,
@@ -110,21 +108,7 @@ export async function createLocalRoleStorageState(
         process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY,
         'SUPABASE_ANON_KEY',
     )
-    const serviceRoleKey = requireValue(
-        process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY,
-        'SUPABASE_SERVICE_ROLE_KEY',
-    )
     const user = SEEDED_USERS[role]
-    const adminHeaders = {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`,
-    }
-
-    const adminResponse = await fetch(
-        new URL(`/auth/v1/admin/users/${user.id}`, supabaseURL),
-        { headers: adminHeaders },
-    )
-    await assertResponse(adminResponse, `Looking up seeded ${role} user`)
 
     const signInResponse = await fetch(
         new URL('/auth/v1/token?grant_type=password', supabaseURL),

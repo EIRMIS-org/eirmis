@@ -195,16 +195,21 @@ npm run test:e2e
 ```
 
 The Playwright web server builds and previews the app at
-`http://127.0.0.1:3000` with `VITE_USE_MOCK=false`; the production preview keeps
-the development-only MSW worker disabled. If local Supabase is not running, the
-test command exits with a `run supabase start first` message. The local values
-let Node-side fixtures create isolated sessions for the synthetic seeded
-Organizer, Admin, and Check-in Staff users. The service-role key is never
-passed to Vite or the browser. Tests can request `organizerPage`, `adminPage`,
-`staffPage`, or `guestPage` from `e2e/fixtures.ts`; each fixture creates and
-closes its own browser context. `guestPage` deliberately starts with an empty
-localStorage, no Supabase session, and no persisted role. Guests authenticate
-through the magic link captured with the `mailpit` helper.
+`http://127.0.0.1:3000`; because this is a production build served through
+`vite preview`, the development-only MSW worker is off. If local Supabase is
+not running, the test command exits with a `run supabase start first` message.
+The role helper performs a **seeded-user password sign-in** using the anon key.
+Its `SEEDED_PASSWORD` must match the password assigned to seeded users in
+`supabase/seed.sql`. It writes a Supabase session under `sb-127-auth-token` and
+the mock role string under `eirmis.session.role`; however, the app currently
+reads only `eirmis.session.role`, so browser role fixtures exercise only that
+mock role string, not real app authentication. Issues #215-#218 must not assume
+real app auth until the app consumes Supabase sessions. The helper does not
+read or require a service-role key. Tests can request `organizerPage`,
+`adminPage`, `staffPage`, or `guestPage` from `e2e/fixtures.ts`; each fixture
+creates and closes its own browser context. `guestPage` deliberately starts
+with an empty localStorage, no Supabase session, and no persisted role. Guests
+authenticate through the magic link captured with the `mailpit` helper.
 
 The `mailpit` fixture provides `checkpoint()` and
 `waitForMagicLink({ recipient, checkpoint })`; use a unique synthetic email per

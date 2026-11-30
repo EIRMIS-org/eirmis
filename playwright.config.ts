@@ -3,6 +3,20 @@ import { execSync } from 'node:child_process'
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000'
 const LOCAL_SUPABASE_FALLBACK = 'http://127.0.0.1:54321'
+const LOCAL_SUPABASE_STATUS_KEYS = new Set([
+    'SUPABASE_URL',
+    'API_URL',
+    'SUPABASE_ANON_KEY',
+    'ANON_KEY',
+    'PUBLISHABLE_KEY',
+])
+const WEB_SERVER_BLOCKED_ENV_KEYS = new Set([
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SERVICE_ROLE_KEY',
+    'SUPABASE_SECRET_KEY',
+    'SECRET_KEY',
+    'JWT_SECRET',
+])
 
 function assertLoopback(url: string, label: string): void {
     const parsed = new URL(url)
@@ -20,7 +34,9 @@ function parseSupabaseStatus(output: string): Record<string, string> {
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
             return Object.fromEntries(
                 Object.entries(parsed).filter(
-                    (entry): entry is [string, string] => typeof entry[1] === 'string',
+                    (entry): entry is [string, string] =>
+                        LOCAL_SUPABASE_STATUS_KEYS.has(entry[0]) &&
+                        typeof entry[1] === 'string',
                 ),
             )
         }
@@ -32,6 +48,7 @@ function parseSupabaseStatus(output: string): Record<string, string> {
     for (const line of output.split(/\r?\n/)) {
         const match = line.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*?)\s*$/)
         if (!match) continue
+        if (!LOCAL_SUPABASE_STATUS_KEYS.has(match[1])) continue
 
         const rawValue = match[2]
         if (rawValue.startsWith('"') && rawValue.endsWith('"')) {
@@ -63,15 +80,6 @@ function mapSupabaseEnvironmentAliases(
             status.PUBLISHABLE_KEY
         if (anonKey) process.env.SUPABASE_ANON_KEY = anonKey
     }
-    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-        const serviceRoleKey =
-            process.env.SERVICE_ROLE_KEY ??
-            status.SUPABASE_SERVICE_ROLE_KEY ??
-            status.SERVICE_ROLE_KEY
-        if (serviceRoleKey) {
-            process.env.SUPABASE_SERVICE_ROLE_KEY = serviceRoleKey
-        }
-    }
 }
 
 function loadLocalSupabaseEnvironment(): string {
@@ -87,11 +95,8 @@ function loadLocalSupabaseEnvironment(): string {
             process.env.ANON_KEY ??
             process.env.PUBLISHABLE_KEY,
     )
-    const hasServiceRoleKey = Boolean(
-        process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY,
-    )
 
-    if (!hasAnonKey || !hasServiceRoleKey) {
+    if (!hasAnonKey) {
         let output: string
         try {
             output = execSync('supabase status -o env', {
@@ -118,12 +123,9 @@ function loadLocalSupabaseEnvironment(): string {
         LOCAL_SUPABASE_FALLBACK
     assertLoopback(supabaseURL, 'SUPABASE_URL')
 
-    if (
-        !(process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY ?? process.env.PUBLISHABLE_KEY) ||
-        !(process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY)
-    ) {
+    if (!(process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY ?? process.env.PUBLISHABLE_KEY)) {
         throw new Error(
-            'Local Supabase keys are unavailable; run `supabase start` first.',
+            'Local Supabase anon key is unavailable; run `supabase start` first.',
         )
     }
     return supabaseURL
@@ -133,19 +135,15 @@ assertLoopback(baseURL, 'E2E_BASE_URL')
 const supabaseURL = loadLocalSupabaseEnvironment()
 
 const webServerEnv: Record<string, string> = {}
-for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) webServerEnv[key] = value
+for (const key of Object.keys(process.env)) {
+    if (!WEB_SERVER_BLOCKED_ENV_KEYS.has(key)) {
+        const value = process.env[key]
+        if (value !== undefined) webServerEnv[key] = value
+    }
 }
-for (const secretKey of [
-    'SUPABASE_SERVICE_ROLE_KEY',
-    'SERVICE_ROLE_KEY',
-    'SUPABASE_SECRET_KEY',
-    'SECRET_KEY',
-    'JWT_SECRET',
-]) {
+for (const secretKey of WEB_SERVER_BLOCKED_ENV_KEYS) {
     webServerEnv[secretKey] = ''
 }
-webServerEnv.VITE_USE_MOCK = 'false'
 webServerEnv.VITE_SITE_URL = baseURL
 webServerEnv.VITE_API_URL = supabaseURL
 webServerEnv.VITE_SUPABASE_URL = supabaseURL
@@ -171,6 +169,7 @@ export default defineConfig({
     },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
     webServer: {
+        // MSW is off because E2E serves a production build through vite preview.
         command:
             'npm run build && npm run preview -- --host 127.0.0.1 --port 3000 --strictPort',
         url: baseURL,
