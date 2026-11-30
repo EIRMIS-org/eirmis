@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useListAttendeesByInvitationIds } from '@/features/organizer/hooks/use-list-attendees'
 import { eq, listInvitations } from '@/lib/api'
 import { qk } from '@/lib/api/query-keys'
+import { useAttendanceRealtime } from '@/lib/realtime'
 
 /**
  * Polling interval shared with the organizer attendance view so counts stay
@@ -24,6 +25,8 @@ export interface AttendanceSummaryMetrics {
 }
 
 export function useAttendanceSummary(eventId?: string): AttendanceSummaryMetrics {
+    useAttendanceRealtime(eventId)
+
     const invitationQuery = useMemo(
         () => (eventId ? { event_id: eq(eventId) } : undefined),
         [eventId],

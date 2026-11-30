@@ -6,17 +6,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useDiscoverPublicEvents } from '@/features/landing/hooks/use-discover-public-events'
 import { usePublicGallery } from '@/features/landing/hooks/use-public-gallery'
 import { PublicRegistrationForm } from '@/features/landing/components/public-registration-form'
+import { getInvitationDesignPublicUrl } from '@/lib/storage'
 import heroEventImage from '@/assets/hero-carousel-1.webp'
 
 function galleryImageUrl(storagePath: string): string {
-    const baseUrl = import.meta.env.VITE_SUPABASE_URL
-    if (!baseUrl) return heroEventImage
-
-    const encodedPath = storagePath
-        .split('/')
-        .map((segment) => encodeURIComponent(segment))
-        .join('/')
-    return `${baseUrl.replace(/\/$/, '')}/storage/v1/object/public/${encodedPath}`
+    return getInvitationDesignPublicUrl(storagePath) ?? heroEventImage
 }
 
 function CalendarTile({ startsAt }: { startsAt: string }) {
