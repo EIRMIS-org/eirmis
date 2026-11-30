@@ -26,6 +26,13 @@ import type {
     components,
     operations,
 } from '../../../contract/generated/schema';
+import {
+    getSupabaseClient,
+    getSupabasePublishableKey,
+    getSupabaseUrl,
+    hasSupabaseConfig,
+    isMockMode,
+} from '../supabase';
 
 export type ErrorSchema = components['schemas']['Error'];
 export type Event = components['schemas']['Event'];
@@ -62,26 +69,27 @@ export type ReminderScheduleUpdate = components['schemas']['ReminderScheduleUpda
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
-function getEnv(): Record<string, string | undefined> {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env;
-    const procEnv = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } })?.process?.env;
-    return metaEnv ?? procEnv ?? {};
-}
-
 /**
  * Resolves the API base URL.
  * Priority: VITE_API_URL → VITE_SUPABASE_URL → Prism default (port 4010).
  */
 export function resolveBaseUrl(): string {
-    const env = getEnv();
-    return env.VITE_API_URL ?? env.VITE_SUPABASE_URL ?? 'http://127.0.0.1:4010';
+    const nodeApiUrl = (
+        globalThis as unknown as {
+            process?: { env?: Record<string, string | undefined> };
+        }
+    )?.process?.env?.VITE_API_URL;
+    const apiUrl = (import.meta.env.VITE_API_URL ?? nodeApiUrl ?? '').trim();
+    const raw = apiUrl || getSupabaseUrl() || 'http://127.0.0.1:4010';
+    return raw.replace(/\/+$/, '');
 }
 
 export const API_BASE = resolveBaseUrl();
 
 /**
- * Role tokens used against the Prism mock. In M5 these are replaced by real
- * Supabase Auth JWTs — the header plumbing below does not change.
+ * Role tokens used against the MSW/Prism mock. In live mode (`VITE_USE_MOCK=false`
+ * or production builds), outgoing requests carry the live Supabase Auth JWT
+ * instead of these mock role tokens.
  */
 export type Role = 'organizer' | 'admin' | 'guest' | 'checkin' | 'public';
 
@@ -91,20 +99,13 @@ export const MOCK_PUBLIC_KEY = 'fake-anon-key';
 /**
  * The project's public client key: the new-style publishable key
  * (`sb_publishable_…`) or the legacy anon JWT. Supabase's gateway requires it
- * in the `apikey` header on every request, and it doubles as the Bearer token
- * for anonymous (`public`) requests, which resolve to the `anon` Postgres role.
+ * in the `apikey` header on every request, and the legacy anon JWT doubles as
+ * the Bearer token for anonymous (`public`) requests.
  * Falls back to {@link MOCK_PUBLIC_KEY} so mock traffic is shaped like real traffic.
  */
 export function resolvePublicKey(): string {
-    const env = getEnv();
-    return (
-        env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-        env.VITE_SUPABASE_ANON_KEY ||
-        MOCK_PUBLIC_KEY
-    );
+    return getSupabasePublishableKey() || MOCK_PUBLIC_KEY;
 }
-
-const PUBLIC_KEY = resolvePublicKey();
 
 const ROLE_TOKENS: Record<Exclude<Role, 'public'>, string> = {
     organizer: 'fake-organizer-jwt',
@@ -115,7 +116,21 @@ const ROLE_TOKENS: Record<Exclude<Role, 'public'>, string> = {
 
 let activeRole: Role = 'organizer';
 
-/** Set the role whose bearer token is attached to outgoing requests. */
+export type AccessTokenProvider = () => Promise<string | null> | string | null;
+
+let accessTokenProvider: AccessTokenProvider | null = null;
+
+/**
+ * Register a live JWT provider (wired by `SessionProvider` in live mode).
+ * Pass `null` to clear.
+ */
+export function setAccessTokenProvider(
+    provider: AccessTokenProvider | null,
+): void {
+    accessTokenProvider = provider;
+}
+
+/** Set the role whose bearer token is attached to outgoing requests (mock mode). */
 export function setRole(role: Role): void {
     activeRole = role;
 }
@@ -224,20 +239,63 @@ export interface RequestOptions {
      * active role. The public key is still attached; it's required by the gateway.
      */
     noAuth?: boolean;
+    /**
+     * Unwrap a single-element PostgREST representation array (`[row] -> row`).
+     * Defaults to true when `Prefer` includes `return=representation`.
+     */
+    single?: boolean;
+}
+
+function looksLikeJwt(token: string): boolean {
+    return token.split('.').length === 3;
+}
+
+async function resolveLiveAccessToken(): Promise<string | null> {
+    if (accessTokenProvider) {
+        return await accessTokenProvider();
+    }
+    if (!hasSupabaseConfig()) {
+        return null;
+    }
+    const { data } = await getSupabaseClient().auth.getSession();
+    return data.session?.access_token ?? null;
 }
 
 /**
- * Supabase auth headers: `apikey` is always the project public key; `Authorization`
- * carries the role's JWT, or the public key for anonymous requests. Never emits
- * an `undefined` token.
+ * Supabase auth headers: `apikey` is always the project public key.
+ * - Mock mode: `Authorization` carries the mock role token (or public key for `public`).
+ * - Live mode: per-request `role` overrides are ignored; `Authorization` carries
+ *   the active Supabase session JWT unless `noAuth` is true. For anonymous
+ *   requests, `Authorization` is only attached if the public key is a legacy
+ *   anon JWT (opaque `sb_publishable_…` keys authenticate via `apikey` alone).
  */
-function buildAuthHeaders(role: Role): Record<string, string> {
-    const token = role === 'public' ? PUBLIC_KEY : ROLE_TOKENS[role];
-    return { apikey: PUBLIC_KEY, Authorization: `Bearer ${token}` };
+async function buildAuthHeaders(
+    role: Role,
+    noAuth = false,
+): Promise<Record<string, string>> {
+    const publicKey = resolvePublicKey();
+
+    if (isMockMode()) {
+        const effectiveRole = noAuth ? 'public' : role;
+        const token =
+            effectiveRole === 'public' ? publicKey : ROLE_TOKENS[effectiveRole];
+        return { apikey: publicKey, Authorization: `Bearer ${token}` };
+    }
+
+    if (!noAuth) {
+        const accessToken = await resolveLiveAccessToken();
+        if (accessToken) {
+            return { apikey: publicKey, Authorization: `Bearer ${accessToken}` };
+        }
+    }
+
+    return looksLikeJwt(publicKey)
+        ? { apikey: publicKey, Authorization: `Bearer ${publicKey}` }
+        : { apikey: publicKey };
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
-    const url = new URL(`${API_BASE}${path}`);
+    const url = new URL(`${resolveBaseUrl()}${path}`);
     if (query) {
         for (const [key, value] of Object.entries(query)) {
             if (value !== undefined) url.searchParams.set(key, String(value));
@@ -253,9 +311,10 @@ async function request<TResponse>(
 ): Promise<TResponse> {
     const { query, headers = {}, body, role, noAuth } = options;
 
+    const authHeaders = await buildAuthHeaders(role ?? activeRole, noAuth);
     const requestHeaders: Record<string, string> = {
         ...headers,
-        ...buildAuthHeaders(noAuth ? 'public' : (role ?? activeRole)),
+        ...authHeaders,
     };
 
     let requestBody: BodyInit | undefined;
@@ -287,7 +346,27 @@ async function request<TResponse>(
         return undefined as TResponse;
     }
 
-    return (await response.json()) as TResponse;
+    const parsed = (await response.json()) as unknown;
+    const expectSingle =
+        options.single ?? Boolean(headers.Prefer?.includes('return=representation'));
+
+    if (expectSingle && Array.isArray(parsed)) {
+        if (parsed.length === 0) {
+            throw new ApiError(
+                {
+                    code: 'PGRST116',
+                    message: 'The requested record was not found or could not be updated.',
+                    details: null,
+                    hint: null,
+                },
+                404,
+                parsed,
+            );
+        }
+        return parsed[0] as TResponse;
+    }
+
+    return parsed as TResponse;
 }
 
 // ─── Typed helpers (bound to generated operations) ────────────────────────────

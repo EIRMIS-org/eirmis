@@ -6,14 +6,13 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!--
-      M5 CSP note: Update `connect-src` with the real Supabase origin
-      (https://<project>.supabase.co + wss:// for realtime) and `img-src`
-      with the Supabase storage origin before shipping production headers.
-      `frame-ancestors` is intentionally omitted from <meta> and belongs in HTTP headers.
+      CSP for local Supabase (:54321), hosted Supabase (*.supabase.co + wss://
+      for Realtime), and Prism mock (:4010). `frame-ancestors` is intentionally
+      omitted from <meta> and belongs in HTTP headers (vercel.json).
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; connect-src 'self' http://127.0.0.1:4010 http://localhost:4010; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      content="default-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co http://127.0.0.1:54321 http://localhost:54321 ws://127.0.0.1:54321 ws://localhost:54321 http://127.0.0.1:4010 http://localhost:4010; img-src 'self' data: blob: https://*.supabase.co http://127.0.0.1:54321 http://localhost:54321; style-src 'self' 'unsafe-inline'; script-src 'self'"
     />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>eirmis</title>
