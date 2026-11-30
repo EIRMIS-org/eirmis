@@ -73,15 +73,10 @@ WHERE e.id IN (
 )
 AND g.auth_user_id = '33333333-3333-3333-3333-333333333333';
 
--- Assign seeded staff (4444...4444) to event 1 so we verify staff is still denied HTML access
-INSERT INTO public.checkin_assignments (event_id, auth_user_id, staff_email, invited_by, status)
-VALUES (
-  '21300000-0000-0000-0000-000000000001',
-  '44444444-4444-4444-4444-444444444444',
-  'staff@example.com',
-  '11111111-1111-1111-1111-111111111111',
-  'active'
-);
+-- Re-point seeded active staff (4444...4444) to test event 1 (rolled back at end of test)
+UPDATE public.checkin_assignments
+SET event_id = '21300000-0000-0000-0000-000000000001', status = 'active'
+WHERE auth_user_id = '44444444-4444-4444-4444-444444444444';
 
 -- Create invitation_designs rows for passed, pending, and failed HTML designs
 INSERT INTO public.invitation_designs (event_id, design_type, html_storage_path, validation_status)
