@@ -161,12 +161,12 @@ export default defineConfig({
     fullyParallel: true,
     retries: process.env.CI ? 2 : 0,
     reporter: process.env.CI
-        ? [['github'], ['html', { open: 'never' }]]
-        : [['list'], ['html', { open: 'never' }]],
+        ? [['github'], ['json', { outputFile: 'test-results/report.json' }]]
+        : [['list'], ['json', { outputFile: 'test-results/report.json' }]],
     use: {
         baseURL,
         trace: 'retain-on-failure',
-        screenshot: 'only-on-failure',
+        screenshot: 'off',
         ...devices['Desktop Chrome'],
     },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
