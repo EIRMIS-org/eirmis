@@ -48,7 +48,11 @@ export const test = base.extend<E2EFixtures>({
         }
     },
     guestPage: async ({ browser }, provideFixture) => {
-        const context = await createRoleContext(browser, 'guest')
+        // Guests start without a password session; they authenticate via a
+        // magic link captured by the Mailpit helper.
+        const context = await browser.newContext({
+            baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000',
+        })
         try {
             await provideFixture(await context.newPage())
         } finally {

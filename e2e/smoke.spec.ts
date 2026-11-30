@@ -11,11 +11,11 @@ test('organizer mock-role fixture reaches the events dashboard', async ({
 })
 
 test.fixme(
-    'captures a guest magic link from Mailpit after the app exposes its email sign-in flow',
+    'captures a guest magic link from Mailpit after the app implements its email sign-in flow',
     async ({ guestPage, mailpit }) => {
         const checkpoint = await mailpit.checkpoint()
         await guestPage.goto('/')
-        // The current app has mock role buttons, not a magic-link request flow.
+        // Blocked: the app has mock role buttons but no guest email sign-in request flow.
         await mailpit.waitForMagicLink({
             recipient: 'guest-e2e@example.com',
             checkpoint,

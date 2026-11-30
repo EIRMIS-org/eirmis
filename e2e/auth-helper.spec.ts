@@ -1,5 +1,9 @@
 import { expect, test } from './fixtures.js'
-import { createLocalRoleStorageState, type E2ERole } from './helpers/auth.js'
+import {
+    createLocalRoleStorageState,
+    formatOtpErrorDetails,
+    type E2ERole,
+} from './helpers/auth.js'
 
 interface SeededRole {
     role: Extract<E2ERole, 'organizer' | 'admin' | 'checkin'>
@@ -60,6 +64,8 @@ const SEEDED_ROLES: SeededRole[] = [
         },
     },
 ]
+
+const SEEDED_GUEST_EMAIL = 'guest@example.com'
 
 function getLocalSupabaseConfig(): { url: URL; anonKey: string } {
     const url = new URL(
@@ -175,3 +181,49 @@ for (const seededRole of SEEDED_ROLES) {
         expect(profileMatches).toBe(true)
     })
 }
+
+test(
+    'Guest helper captures a local magic link for the exact seeded recipient',
+    async ({ guestPage, mailpit }) => {
+        await guestPage.goto('/')
+        expect(
+            await guestPage.evaluate(() => Object.keys(window.localStorage)),
+        ).toEqual([])
+
+        const { url: supabaseURL, anonKey } = getLocalSupabaseConfig()
+        const checkpoint = await mailpit.checkpoint()
+        const otpResponse = await fetch(new URL('/auth/v1/otp', supabaseURL), {
+            method: 'POST',
+            headers: {
+                apikey: anonKey,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                email: SEEDED_GUEST_EMAIL,
+                create_user: false,
+            }),
+        })
+        if (!otpResponse.ok) {
+            throw new Error(
+                `Local Supabase guest OTP request failed: ${formatOtpErrorDetails(
+                    otpResponse.status,
+                    await otpResponse.text(),
+                )}.`,
+            )
+        }
+
+        // waitForMagicLink only returns a new message addressed to this exact recipient.
+        const magicLink = await mailpit.waitForMagicLink({
+            recipient: SEEDED_GUEST_EMAIL,
+            checkpoint,
+        })
+        const verificationURL = new URL(magicLink)
+        expect(verificationURL.origin).toBe(supabaseURL.origin)
+        expect(verificationURL.pathname).toBe('/auth/v1/verify')
+        expect(verificationURL.searchParams.get('type')).toBe('magiclink')
+        expect(
+            verificationURL.searchParams.has('token') ||
+                verificationURL.searchParams.has('token_hash'),
+        ).toBe(true)
+    },
+)
