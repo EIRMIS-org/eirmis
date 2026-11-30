@@ -17,6 +17,7 @@
 import { http, HttpResponse, delay, type DefaultBodyType } from "msw";
 import type { components } from "../../contract/generated/schema";
 import { resolvePublicKey } from "../lib/api";
+import { compareAuditIds } from './audit-order';
 
 const PUBLIC_KEY = resolvePublicKey();
 
@@ -311,6 +312,7 @@ const exampleEmailLog: EmailLog = {
 };
 
 const exampleAuditEntry: AuditLogEntry = {
+  event_id: UUID.EVENT,
   id: UUID.AUDIT,
   actor_type: "organizer",
   actor_id: UUID.ORGANIZER,
@@ -323,10 +325,11 @@ const exampleAuditEntry: AuditLogEntry = {
   created_at: "2026-12-10T08:05:00+08:00",
 };
 
-const exampleAuditEntries: AuditLogEntry[] = [
+const initialAuditEntries: AuditLogEntry[] = [
   exampleAuditEntry,
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff02",
+    event_id: null,
     actor_type: "admin",
     actor_id: UUID.ADMIN,
     action: "organizer.verified",
@@ -339,6 +342,7 @@ const exampleAuditEntries: AuditLogEntry[] = [
   },
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff03",
+    event_id: UUID.EVENT,
     actor_type: "system",
     actor_id: null,
     action: "invitation_design.uploaded",
@@ -351,6 +355,7 @@ const exampleAuditEntries: AuditLogEntry[] = [
   },
   {
     id: "ffffffff-ffff-ffff-ffff-ffffffffff04",
+    event_id: UUID.EVENT,
     actor_type: "check_in_staff",
     actor_id: UUID.ASSIGNMENT,
     action: "checkin.attendee_scanned",
@@ -362,6 +367,8 @@ const exampleAuditEntries: AuditLogEntry[] = [
     created_at: "2026-12-15T18:02:00+08:00",
   },
 ];
+
+let exampleAuditEntries = structuredClone(initialAuditEntries);
 
 const exampleReminder2: ReminderSchedule = {
   id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaab",
@@ -410,6 +417,7 @@ let mockEmailLogs: EmailLog[] = [
 ];
 
 export function resetMockOrganizerState(): void {
+  exampleAuditEntries = structuredClone(initialAuditEntries);
   mockEvents = [{ ...exampleEvent }];
   mockGuests = [{ ...exampleGuest }, { ...exampleGuest2 }];
   mockInvitation = { ...exampleInvitation };
@@ -1012,6 +1020,35 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  http.post('*/rest/v1/rpc/list_event_audit_entries', async ({ request }) => {
+    if (!hasAuth(request)) return unauthorized();
+    const body = await request.json() as {
+      p_event_id?: string; p_limit?: number;
+      p_before_created_at?: string | null; p_before_id?: string | null;
+    };
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const limit = body.p_limit === undefined ? 50 : body.p_limit;
+    const before = body.p_before_created_at;
+    const beforeId = body.p_before_id;
+    if (!uuid.test(body.p_event_id ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        (before == null) !== (beforeId == null) ||
+        (before != null && (!Number.isFinite(Date.parse(before)) || !uuid.test(beforeId ?? '')))) {
+      return HttpResponse.json(errorBody('22023', 'Invalid event or pagination parameters'), { status: 400 });
+    }
+    const event = mockEvents.find((row) => row.id === body.p_event_id);
+    if (request.headers.get('Authorization') !== 'Bearer fake-organizer-jwt' || event?.organizer_id !== UUID.ORGANIZER) {
+      return HttpResponse.json(errorBody('42501', 'Event not accessible'), { status: 403 });
+    }
+    const scoped = exampleAuditEntries.filter((row) => row.event_id === body.p_event_id);
+    const ordered = scoped.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || compareAuditIds(b.id, a.id));
+    const eligible = ordered.filter((row) => before == null || Date.parse(row.created_at) < Date.parse(before) ||
+      (Date.parse(row.created_at) === Date.parse(before) && compareAuditIds(row.id, beforeId!) < 0));
+    const entries = eligible.slice(0, limit);
+    const last = entries.at(-1);
+    return HttpResponse.json({ entries, next_cursor: eligible.length > limit && last
+      ? { created_at: last.created_at, id: last.id } : null });
+  }),
+
   // ═══ PostgREST: email_logs & audit_log_entries ═══
   http.get("*/rest/v1/email_logs", ({ request }) => {
     if (!hasAuth(request)) return unauthorized();
@@ -1099,6 +1136,7 @@ export const handlers = [
     profile.updated_at = new Date().toISOString();
     const auditEntry: AuditLogEntry = {
       ...exampleAuditEntry,
+      event_id: null,
       id: crypto.randomUUID(),
       actor_type: "system",
       actor_id: null,

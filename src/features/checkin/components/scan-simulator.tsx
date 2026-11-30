@@ -1,13 +1,8 @@
-﻿/**
-- src/features/checkin/components/scan-simulator.tsx
+/**
+ * Check-in staff scanner with manual token entry and development-only scan presets.
  *
-- Task 09 — Check-in Staff Portal
- *
-- Provides manual paste-token input + 4 one-click simulation buttons.
- *
-- User requirement:
-- 1. MUST hit actual API endpoints (`useScanCheckIn` calling POST /functions/v1/checkin/scan).
-- 2. References OpenAPI specification schemas (ScanCheckInRequest, ScanCheckInResponse, Error).
+ * Scans are submitted through `useScanCheckIn` to
+ * `POST /functions/v1/checkin/scan`.
  */
 
 import { useState } from 'react'
@@ -37,9 +32,10 @@ export function ScanSimulator({
     const scanMutation = useScanCheckIn()
 
     /**
-- Executes the actual scan check-in API endpoint:
-- POST /functions/v1/checkin/scan
-- Request body: { qr_token: string }
+     * Submits a QR token and dispatches the resulting scan state.
+     *
+     * @param tokenToScan Signed QR token to scan.
+     * @returns Resolves after the result is dispatched, including handled failures.
      */
     async function executeScan(tokenToScan: string) {
         if (!tokenToScan.trim()) return
@@ -140,7 +136,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('signed-qr-token-sample')}
                             className="text-xs text-success border-success-border hover:bg-success-bg/30"
                         >
-1. Valid QR
+                            1. Valid QR
                         </Button>
                         <Button
                             type="button"
@@ -150,7 +146,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('simulate-duplicate')}
                             className="text-xs text-warning border-warning-border hover:bg-warning-bg/30"
                         >
-2. Duplicate
+                            2. Duplicate
                         </Button>
                         <Button
                             type="button"
@@ -160,7 +156,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('invalid.token')}
                             className="text-xs text-error border-error-border hover:bg-error-bg/30"
                         >
-3. Bad Token
+                            3. Bad Token
                         </Button>
                         <Button
                             type="button"
@@ -170,7 +166,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('simulate-wrong-event')}
                             className="text-xs text-warning border-warning-border hover:bg-warning-bg/30"
                         >
-4. Wrong Event
+                            4. Wrong Event
                         </Button>
                     </div>
                 </div>

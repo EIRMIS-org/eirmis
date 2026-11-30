@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useEventAuditLogEntries } from "@/features/organizer/hooks/use-event-audit-log-entries";
+import { isValidActivityEventId, useEventAuditLogEntries } from "@/features/organizer/hooks/use-event-audit-log-entries";
 import { useListEmailLogs } from "@/features/organizer/hooks/use-list-email-logs";
 
 function emailStatusVariant(status: string) {
@@ -40,11 +40,18 @@ export interface ActivityTabProps {
 }
 
 export function ActivityTab({ eventId }: ActivityTabProps) {
+  if (!isValidActivityEventId(eventId)) {
+    return <div role="alert">Unable to load activity. Select a valid event.</div>;
+  }
+  return <ActivityTabContent eventId={eventId} />;
+}
+
+function ActivityTabContent({ eventId }: ActivityTabProps) {
   const emailLogsQuery = useListEmailLogs(eventId);
   const auditLogsQuery = useEventAuditLogEntries(eventId);
 
   const emailLogs = emailLogsQuery.data ?? [];
-  const auditLogs = auditLogsQuery.data ?? [];
+  const auditLogs = auditLogsQuery.data?.pages.flatMap((page) => page.entries) ?? [];
 
   const renderEmailLogs = () => {
     if (emailLogsQuery.isPending) {
@@ -141,7 +148,7 @@ export function ActivityTab({ eventId }: ActivityTabProps) {
       );
     }
 
-    if (auditLogsQuery.isError) {
+    if (auditLogsQuery.isError && !auditLogsQuery.data) {
       return (
         <div
           role="alert"
@@ -236,7 +243,25 @@ export function ActivityTab({ eventId }: ActivityTabProps) {
             Append-only record of state-changing organizer and system actions.
           </CardDescription>
         </CardHeader>
-        <CardContent>{renderAuditLogs()}</CardContent>
+        <CardContent>
+          {auditLogsQuery.isError && auditLogsQuery.data && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 text-sm text-destructive">
+              {auditLogsQuery.isFetchNextPageError
+                ? 'Unable to load more audit entries. Previously loaded entries are still shown.'
+                : 'Unable to refresh audit history. Previously loaded entries are still shown.'}
+              <Button variant="outline" size="sm" disabled={auditLogsQuery.isFetching}
+                onClick={() => void (auditLogsQuery.isFetchNextPageError
+                  ? auditLogsQuery.fetchNextPage() : auditLogsQuery.refetch())}>Retry</Button>
+            </div>
+          )}
+          {renderAuditLogs()}
+          {auditLogsQuery.hasNextPage && (
+            <Button className="mt-4" variant="outline" disabled={auditLogsQuery.isFetching}
+              onClick={() => void auditLogsQuery.fetchNextPage()}>
+              {auditLogsQuery.isFetchingNextPage ? 'Loading more…' : 'Load more activity'}
+            </Button>
+          )}
+        </CardContent>
       </Card>
     </div>
   );
