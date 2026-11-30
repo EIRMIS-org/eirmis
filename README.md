@@ -211,6 +211,20 @@ checks the existing mock-auth route, while real-auth and Mailpit-flow coverage
 remains marked `test.fixme` until those app flows land. Local E2E tests never
 connect to remote Supabase or automate Google OAuth.
 
+### E2E CI artifacts
+
+On failed CI E2E runs, the workflow uploads only the scrubbed Playwright trace
+ZIP files under `test-results/` and `test-results/report.json`. The sanitizer
+redacts credentials, JWTs, email addresses, and other sensitive values in the
+report and trace text entries, recursively including nested ZIPs, and removes
+image entries. Loose screenshots and videos are deleted and excluded because
+images and recordings cannot be reliably redacted. `error-context.md` is also
+excluded by the upload allowlist; it can contain raw DOM, input, or error
+details, so the scrubbed trace and JSON report are preferred. The sanitizer
+still scrubs markdown files as defense in depth. The HTML report bundle is
+excluded because its `index.html` embeds report data in a base64 ZIP that the
+sanitizer cannot safely inspect; the standalone JSON report is used instead.
+
 ### Generating the API Client
 
 The typed client is generated from the contract, not written by hand:
