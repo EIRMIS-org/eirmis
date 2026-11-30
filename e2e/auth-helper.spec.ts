@@ -134,7 +134,7 @@ async function getJson<T>(
 }
 
 for (const seededRole of SEEDED_ROLES) {
-    test(`${seededRole.label} helper session is authenticated and RLS-visible`, async () => {
+    test(`${seededRole.label} seeded-user password sign-in is authenticated and RLS-visible`, async () => {
         const { url: supabaseURL, anonKey } = getLocalSupabaseConfig()
         const storageState = await createLocalRoleStorageState(seededRole.role)
         const accessToken = getAccessToken(storageState, supabaseURL)
