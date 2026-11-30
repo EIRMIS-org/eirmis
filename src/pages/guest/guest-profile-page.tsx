@@ -1,16 +1,20 @@
 import { Link } from 'react-router-dom'
+import { useSession } from '@/app/providers/use-session'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { GuestProfileForm } from '@/features/guest/components/guest-profile-form'
 import { useListGuests } from '@/features/organizer/hooks/use-list-guests'
 
-// M4 mock identity. Supabase Auth will provide this UUID when real sessions land.
+// M4 mock fallback UUID; live mode uses the authenticated Supabase `userId`.
 const MOCK_GUEST_AUTH_USER_ID = '33333333-3333-3333-3333-333333333333'
 
 export function GuestProfilePage() {
-  const guests = useListGuests({
-    auth_user_id: `eq.${MOCK_GUEST_AUTH_USER_ID}`,
-  })
+  const { mode, userId } = useSession()
+  const authUserId = mode === 'mock' ? MOCK_GUEST_AUTH_USER_ID : userId
+
+  const guests = useListGuests(
+    authUserId ? { auth_user_id: `eq.${authUserId}` } : undefined,
+  )
 
   if (guests.isLoading) {
     return (

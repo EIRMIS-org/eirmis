@@ -181,6 +181,60 @@ supabase functions serve                # run Edge Functions locally
 ```
 Configure Supabase Auth locally to match production: Google provider with no domain allowlist, email OTP/magic-link provider enabled, and custom SMTP pointed at Resend. Run `supabase gen types typescript` again after every schema-changing migration.
 
+### Running E2E tests locally
+
+Prerequisites: Node.js 22.13+, Docker, and the Supabase CLI. Start and seed only
+the local Supabase stack, then run Playwright. The Playwright config reads
+missing keys from the local CLI in memory; no `.env` or other key file is
+created, and any key variables already set by CI take priority:
+
+```powershell
+supabase start
+supabase db reset
+npm run test:e2e
+```
+
+The Playwright web server builds and previews the app at
+`http://127.0.0.1:3000`; because this is a production build served through
+`vite preview`, the development-only MSW worker is off. If local Supabase is
+not running, the test command exits with a `run supabase start first` message.
+The role helper performs a **seeded-user password sign-in** using the anon key.
+Its `SEEDED_PASSWORD` must match the password assigned to seeded users in
+`supabase/seed.sql`. It writes a Supabase session under `sb-127-auth-token` and
+the mock role string under `eirmis.session.role`; however, the app currently
+reads only `eirmis.session.role`, so browser role fixtures exercise only that
+mock role string, not real app authentication. Issues #215-#218 must not assume
+real app auth until the app consumes Supabase sessions. The helper does not
+read or require a service-role key. Tests can request `organizerPage`,
+`adminPage`, `staffPage`, or `guestPage` from `e2e/fixtures.ts`; each fixture
+creates and closes its own browser context. `guestPage` deliberately starts
+with an empty localStorage, no Supabase session, and no persisted role. Guests
+authenticate through the magic link captured with the `mailpit` helper.
+
+The `mailpit` fixture provides `checkpoint()` and
+`waitForMagicLink({ recipient, checkpoint })`; use a unique synthetic email per
+parallel test. A passing Guest helper test requests OTP from local Supabase Auth
+for the seeded guest and confirms that Mailpit captures a local verification
+link for that exact recipient. The app itself still has simulated role
+selection and no guest email sign-in request flow; its app-owned magic-link
+test remains `test.fixme` with that blocker named in `e2e/smoke.spec.ts`. The
+organizer smoke checks the existing mock-auth route. Local E2E tests never
+connect to remote Supabase or automate Google OAuth.
+
+### E2E CI artifacts
+
+On failed CI E2E runs, the workflow uploads only the scrubbed Playwright trace
+ZIP files under `test-results/` and `test-results/report.json`. The sanitizer
+redacts credentials, JWTs, email addresses, and other sensitive values in the
+report and trace text entries, recursively including nested ZIPs, and removes
+image entries. Loose screenshots and videos are deleted and excluded because
+images and recordings cannot be reliably redacted. `error-context.md` is also
+excluded by the upload allowlist; it can contain raw DOM, input, or error
+details, so the scrubbed trace and JSON report are preferred. The sanitizer
+still scrubs markdown files as defense in depth. The HTML report bundle is
+excluded because its `index.html` embeds report data in a base64 ZIP that the
+sanitizer cannot safely inspect; the standalone JSON report is used instead.
+
 ### Generating the API Client
 
 The typed client is generated from the contract, not written by hand:
@@ -225,7 +279,7 @@ The app runs at `http://localhost:5173`.
 | `npm run test:deno` | Deno Edge Function tests (`supabase/functions/**/*_test.ts`) |
 | `npm run test:db` | pgTAP database tests (`supabase test db`) |
 | `npm run test:db:concurrency` | Capacity concurrency integration tests (PowerShell + local Supabase) |
-| `npm run test:e2e` | End-to-end tests (Playwright — deferred to M5; see §11) |
+| `npm run test:e2e` | Playwright E2E tests against local Supabase (see [Running E2E tests locally](#running-e2e-tests-locally)) |
 | `npm run contract:lint` | Lint `contract/openapi.yaml` (`redocly lint`) |
 | `npm run contract:gen` | Regenerate the typed API client from the contract |
 | `npm run contract:check` | Fail if the generated client is stale or PostgREST has drifted from the contract |
@@ -924,7 +978,7 @@ Workflows in `.github/workflows/` run on every PR:
 - Unit/component tests (`npm run test` for frontend & Supabase Edge Function Vitest suites, plus `npm run test:deno` for Deno Edge Function tests)
 - Database & integration tests (`npm run test:db` pgTAP suite + `npm run test:db:concurrency` capacity concurrency scenarios)
 - Build (`npm run build`)
-- E2E tests (`npm run test:e2e`, deferred to M5 — see §11) against a Supabase instance seeded via `supabase/seed.sql`, run with an authenticated test role (not the service role key) so RLS is actually exercised — including at least one case per role, since role separation is entirely server-side.
+- E2E tests (`npm run test:e2e`) — the "E2E tests" CI job starts local Supabase, runs the Playwright suite, and uploads scrubbed traces on failure.
 
 The contract jobs run first: a PR that changes schema without updating `contract/openapi.yaml` fails before anything else runs, which is the point of the boundary.
 
