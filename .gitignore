@@ -15,6 +15,9 @@ dist-ssr
 .env.local
 # .env.local.example is intentionally tracked (contains no real credentials)
 !.env.local.example
+e2e/.auth/
+playwright-report/
+test-results/
 
 contract/generated/docs
 # Editor directories and files
