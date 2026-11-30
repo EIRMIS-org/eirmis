@@ -63,6 +63,27 @@ function localHttpUrl(value: string, label: string): URL {
     return url
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function formatOtpErrorDetails(status: number, body: string): string {
+    let parsed: unknown = undefined
+    try {
+        parsed = JSON.parse(body)
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+    }
+
+    const details = isRecord(parsed) ? parsed : {}
+    const errorCode =
+        typeof details.error_code === 'string'
+            ? details.error_code
+            : '<missing>'
+    const message = typeof details.msg === 'string' ? details.msg : '<missing>'
+    return `HTTP ${status} (error_code: ${errorCode}; msg: ${message})`
+}
+
 async function assertResponse(response: Response, operation: string): Promise<void> {
     if (!response.ok) {
         throw new Error(`${operation} failed with HTTP ${response.status}.`)

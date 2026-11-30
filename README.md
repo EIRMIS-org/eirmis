@@ -198,17 +198,22 @@ The Playwright web server builds and previews the app at
 `http://127.0.0.1:3000` with `VITE_USE_MOCK=false`; the production preview keeps
 the development-only MSW worker disabled. If local Supabase is not running, the
 test command exits with a `run supabase start first` message. The local values
-let Node-side fixtures create isolated sessions for the synthetic seeded users.
-The service-role key is never passed to Vite or the browser. Tests can request
-`organizerPage`, `adminPage`, `staffPage`, or `guestPage` from
-`e2e/fixtures.ts`; each fixture creates and closes its own browser context.
+let Node-side fixtures create isolated sessions for the synthetic seeded
+Organizer, Admin, and Check-in Staff users. The service-role key is never
+passed to Vite or the browser. Tests can request `organizerPage`, `adminPage`,
+`staffPage`, or `guestPage` from `e2e/fixtures.ts`; each fixture creates and
+closes its own browser context. `guestPage` deliberately starts with an empty
+localStorage, no Supabase session, and no persisted role. Guests authenticate
+through the magic link captured with the `mailpit` helper.
 
 The `mailpit` fixture provides `checkpoint()` and
 `waitForMagicLink({ recipient, checkpoint })`; use a unique synthetic email per
-parallel test. The app currently has simulated role selection, not real
-Supabase Auth or a guest magic-link request flow. The organizer smoke therefore
-checks the existing mock-auth route, while real-auth and Mailpit-flow coverage
-remains marked `test.fixme` until those app flows land. Local E2E tests never
+parallel test. A passing Guest helper test requests OTP from local Supabase Auth
+for the seeded guest and confirms that Mailpit captures a local verification
+link for that exact recipient. The app itself still has simulated role
+selection and no guest email sign-in request flow; its app-owned magic-link
+test remains `test.fixme` with that blocker named in `e2e/smoke.spec.ts`. The
+organizer smoke checks the existing mock-auth route. Local E2E tests never
 connect to remote Supabase or automate Google OAuth.
 
 ### E2E CI artifacts
@@ -968,7 +973,7 @@ Workflows in `.github/workflows/` run on every PR:
 - Unit/component tests (`npm run test` for frontend & Supabase Edge Function Vitest suites, plus `npm run test:deno` for Deno Edge Function tests)
 - Database & integration tests (`npm run test:db` pgTAP suite + `npm run test:db:concurrency` capacity concurrency scenarios)
 - Build (`npm run build`)
-- E2E tests (`npm run test:e2e`, deferred to M5 — see §11) against a Supabase instance seeded via `supabase/seed.sql`, run with an authenticated test role (not the service role key) so RLS is actually exercised — including at least one case per role, since role separation is entirely server-side.
+- E2E tests (`npm run test:e2e`) — the "E2E tests" CI job starts local Supabase, runs the Playwright suite, and uploads scrubbed traces on failure.
 
 The contract jobs run first: a PR that changes schema without updating `contract/openapi.yaml` fails before anything else runs, which is the point of the boundary.
 

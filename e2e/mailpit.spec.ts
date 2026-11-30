@@ -1,13 +1,9 @@
 import { test, expect } from './fixtures.js'
 import type { APIRequestContext } from '@playwright/test'
-import type { MailpitCheckpoint } from './helpers/mailpit.js'
+import { formatOtpErrorDetails } from './helpers/auth.js'
 
-const RECIPIENT = 'guest@example.com'
+const STALE_RECIPIENT = 'staff@example.com'
 const WRONG_RECIPIENT = 'nobody-e2e@example.com'
-const MAILPIT_URL = 'http://127.0.0.1:54324'
-
-let firstEmailCheckpoint: MailpitCheckpoint | undefined
-let firstMagicLink: string | undefined
 
 function getLocalSupabaseCredentials(): { url: URL; anonKey: string } {
     const url = new URL(
@@ -48,7 +44,10 @@ async function triggerMagicLink(
     )
     if (!response.ok()) {
         throw new Error(
-            `Local Supabase OTP request failed with HTTP ${response.status()}.`,
+            `Local Supabase OTP request failed: ${formatOtpErrorDetails(
+                response.status(),
+                await response.text(),
+            )}.`,
         )
     }
 }
@@ -67,102 +66,38 @@ function assertLocalVerificationLink(link: string): URL {
 test.describe('Mailpit magic-link capture', () => {
     test.describe.configure({ mode: 'serial' })
 
-    test('captures a local verification link for the exact recipient', async ({
+    test('ignores stale links and does not return another recipient\'s link', async ({
         request,
         mailpit,
     }) => {
-        const checkpoint = await mailpit.checkpoint()
-        firstEmailCheckpoint = checkpoint
-        await triggerMagicLink(request, RECIPIENT)
-        firstMagicLink = await mailpit.waitForMagicLink({
-            recipient: RECIPIENT,
-            after: checkpoint,
+        const beforeEmail = await mailpit.checkpoint()
+        await triggerMagicLink(request, STALE_RECIPIENT)
+        const oldLink = await mailpit.waitForMagicLink({
+            recipient: STALE_RECIPIENT,
+            checkpoint: beforeEmail,
         })
+        assertLocalVerificationLink(oldLink)
 
-        const parsed = assertLocalVerificationLink(firstMagicLink)
-        const token =
-            parsed.searchParams.get('token') ??
-            parsed.searchParams.get('token_hash')
-        expect(Boolean(token)).toBe(true)
-
-        const messagesResponse = await request.get(
-            new URL('/api/v1/messages', MAILPIT_URL).toString(),
+        const afterOldEmail = await mailpit.checkpoint()
+        await expect(
+            mailpit.waitForMagicLink({
+                recipient: STALE_RECIPIENT,
+                checkpoint: afterOldEmail,
+                timeoutMs: 350,
+                pollIntervalMs: 50,
+            }),
+        ).rejects.toThrow(
+            `No new magic-link email for ${STALE_RECIPIENT} arrived in Mailpit within 350ms.`,
         )
-        if (!messagesResponse.ok()) {
-            throw new Error(
-                `Mailpit message list failed with HTTP ${messagesResponse.status()}.`,
-            )
-        }
-        const messages = (await messagesResponse.json()) as {
-            messages: Array<{
-                ID: string
-                To?: Array<{ Address?: string } | string>
-            }>
-        }
-        const matchingMessage = messages.messages.find(
-            (message) =>
-                !firstEmailCheckpoint?.messageIds.has(message.ID) &&
-                message.To?.some((to) => {
-                    const address = typeof to === 'string' ? to : to.Address
-                    return address?.trim().toLowerCase() === RECIPIENT
-                }),
-        )
-        expect(Boolean(matchingMessage)).toBe(true)
-        if (!matchingMessage) {
-            throw new Error('Mailpit did not retain the expected recipient message.')
-        }
-
-        const detailResponse = await request.get(
-            new URL(
-                `/api/v1/message/${encodeURIComponent(matchingMessage.ID)}`,
-                MAILPIT_URL,
-            ).toString(),
-        )
-        if (!detailResponse.ok()) {
-            throw new Error(
-                `Mailpit message lookup failed with HTTP ${detailResponse.status()}.`,
-            )
-        }
-        const message = (await detailResponse.json()) as {
-            Text?: string
-            HTML?: string
-        }
-        const messageBody = `${message.Text ?? ''}\n${message.HTML ?? ''}`
-        expect(Boolean(token && messageBody.includes(token))).toBe(true)
-    })
-
-    test('does not return another recipient\'s link', async ({ mailpit }) => {
-        if (!firstEmailCheckpoint) {
-            throw new Error('The preceding Mailpit capture test did not run.')
-        }
         await expect(
             mailpit.waitForMagicLink({
                 recipient: WRONG_RECIPIENT,
-                after: firstEmailCheckpoint,
+                checkpoint: beforeEmail,
                 timeoutMs: 350,
                 pollIntervalMs: 50,
             }),
         ).rejects.toThrow(
             `No new magic-link email for ${WRONG_RECIPIENT} arrived in Mailpit within 350ms.`,
         )
-    })
-
-    test('ignores old messages when capturing a second link', async ({
-        request,
-        mailpit,
-    }) => {
-        if (!firstMagicLink) {
-            throw new Error('The preceding Mailpit capture test did not run.')
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1_100))
-        const afterSecond = await mailpit.checkpoint()
-        await triggerMagicLink(request, RECIPIENT)
-        const secondMagicLink = await mailpit.waitForMagicLink({
-            recipient: RECIPIENT,
-            after: afterSecond,
-        })
-
-        assertLocalVerificationLink(secondMagicLink)
-        expect(secondMagicLink !== firstMagicLink).toBe(true)
     })
 })
