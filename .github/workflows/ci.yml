@@ -391,7 +391,7 @@ jobs:
       - name: Run Playwright E2E tests
         run: npm run test:e2e
 
-      - name: Sanitize Playwright traces
+      - name: Sanitize Playwright artifacts
         id: sanitize
         if: always()
         run: python3 e2e/scripts/sanitize-artifacts.py
@@ -402,8 +402,8 @@ jobs:
         with:
           name: e2e-report-and-traces
           path: |
-            playwright-report/
-            test-results/
+            test-results/**/*.zip
+            test-results/report.json
           if-no-files-found: ignore
           retention-days: 7
 
