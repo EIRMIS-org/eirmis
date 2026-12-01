@@ -1,8 +1,15 @@
 import { defineConfig, devices } from '@playwright/test'
 import { execSync } from 'node:child_process'
+import {
+    getSupabaseAnonKey,
+    isRemoteAllowed,
+    LOCAL_APP_FALLBACK,
+    LOCAL_SUPABASE_FALLBACK,
+    resolveAllowedUrl,
+} from './e2e/helpers/env.js'
 
-const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000'
-const LOCAL_SUPABASE_FALLBACK = 'http://127.0.0.1:54321'
+const baseURL = process.env.E2E_BASE_URL ?? LOCAL_APP_FALLBACK
+const allowRemote = isRemoteAllowed()
 const LOCAL_SUPABASE_STATUS_KEYS = new Set([
     'SUPABASE_URL',
     'API_URL',
@@ -17,16 +24,6 @@ const WEB_SERVER_BLOCKED_ENV_KEYS = new Set([
     'SECRET_KEY',
     'JWT_SECRET',
 ])
-
-function assertLoopback(url: string, label: string): void {
-    const parsed = new URL(url)
-    if (
-        parsed.protocol !== 'http:' ||
-        !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)
-    ) {
-        throw new Error(`${label} must use a local HTTP URL; received ${parsed.origin}`)
-    }
-}
 
 function parseSupabaseStatus(output: string): Record<string, string> {
     try {
@@ -88,13 +85,9 @@ function loadLocalSupabaseEnvironment(): string {
         process.env.SUPABASE_URL ??
         process.env.API_URL ??
         LOCAL_SUPABASE_FALLBACK
-    assertLoopback(configuredURL, 'SUPABASE_URL')
+    resolveAllowedUrl(configuredURL, 'SUPABASE_URL')
 
-    const hasAnonKey = Boolean(
-        process.env.SUPABASE_ANON_KEY ??
-            process.env.ANON_KEY ??
-            process.env.PUBLISHABLE_KEY,
-    )
+    const hasAnonKey = Boolean(getSupabaseAnonKey())
 
     if (!hasAnonKey) {
         let output: string
@@ -113,7 +106,7 @@ function loadLocalSupabaseEnvironment(): string {
 
         const status = parseSupabaseStatus(output)
         const statusURL = status.SUPABASE_URL ?? status.API_URL
-        if (statusURL) assertLoopback(statusURL, 'Local Supabase URL')
+        if (statusURL) resolveAllowedUrl(statusURL, 'Local Supabase URL')
         mapSupabaseEnvironmentAliases(status)
     }
 
@@ -121,9 +114,9 @@ function loadLocalSupabaseEnvironment(): string {
         process.env.SUPABASE_URL ??
         process.env.API_URL ??
         LOCAL_SUPABASE_FALLBACK
-    assertLoopback(supabaseURL, 'SUPABASE_URL')
+    resolveAllowedUrl(supabaseURL, 'SUPABASE_URL')
 
-    if (!(process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY ?? process.env.PUBLISHABLE_KEY)) {
+    if (!getSupabaseAnonKey()) {
         throw new Error(
             'Local Supabase anon key is unavailable; run `supabase start` first.',
         )
@@ -131,8 +124,19 @@ function loadLocalSupabaseEnvironment(): string {
     return supabaseURL
 }
 
-assertLoopback(baseURL, 'E2E_BASE_URL')
-const supabaseURL = loadLocalSupabaseEnvironment()
+resolveAllowedUrl(baseURL, 'E2E_BASE_URL')
+
+let supabaseURL = ''
+if (allowRemote) {
+    mapSupabaseEnvironmentAliases()
+    const remoteSupabaseURL = process.env.SUPABASE_URL ?? process.env.API_URL
+    if (remoteSupabaseURL) {
+        resolveAllowedUrl(remoteSupabaseURL, 'SUPABASE_URL')
+        supabaseURL = remoteSupabaseURL
+    }
+} else {
+    supabaseURL = loadLocalSupabaseEnvironment()
+}
 
 const webServerEnv: Record<string, string> = {}
 for (const key of Object.keys(process.env)) {
@@ -168,13 +172,17 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
     },
     projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-    webServer: {
-        // MSW is off because E2E serves a production build through vite preview.
-        command:
-            'npm run build && npm run preview -- --host 127.0.0.1 --port 3000 --strictPort',
-        url: baseURL,
-        reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
-        env: webServerEnv,
-    },
+    ...(allowRemote
+        ? {}
+        : {
+              webServer: {
+                  // MSW is off because E2E serves a production build through vite preview.
+                  command:
+                      'npm run build && npm run preview -- --host 127.0.0.1 --port 3000 --strictPort',
+                  url: baseURL,
+                  reuseExistingServer: !process.env.CI,
+                  timeout: 120_000,
+                  env: webServerEnv,
+              },
+          }),
 })
