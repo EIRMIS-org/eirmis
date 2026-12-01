@@ -1,3 +1,11 @@
+import {
+    getSupabaseAnonKey,
+    isRemoteAllowed,
+    LOCAL_APP_FALLBACK,
+    LOCAL_SUPABASE_FALLBACK,
+    resolveAllowedUrl,
+} from './env.js'
+
 export type E2ERole = 'organizer' | 'admin' | 'checkin'
 
 interface BrowserStorageState {
@@ -13,7 +21,7 @@ interface SeededUser {
     email: string
 }
 
-interface AuthSession {
+export interface AuthSession {
     access_token: string
     refresh_token: string
     token_type: string
@@ -22,7 +30,7 @@ interface AuthSession {
     user: Record<string, unknown>
 }
 
-const SEEDED_USERS: Record<E2ERole, SeededUser> = {
+export const SEEDED_USERS: Record<E2ERole, SeededUser> = {
     organizer: {
         id: '11111111-1111-1111-1111-111111111111',
         email: 'organizer@example.com',
@@ -37,10 +45,13 @@ const SEEDED_USERS: Record<E2ERole, SeededUser> = {
     },
 }
 
+export const SEEDED_PENDING_ORGANIZER: SeededUser = {
+    id: '11111111-1111-1111-1111-111111111112',
+    email: 'organizer2@example.com',
+}
+
 // Must match the password assigned to seeded Auth users in supabase/seed.sql.
 const SEEDED_PASSWORD = 'password123'
-const LOCAL_SUPABASE_FALLBACK = 'http://127.0.0.1:54321'
-const LOCAL_APP_FALLBACK = 'http://127.0.0.1:3000'
 
 function requireValue(value: string | undefined, name: string): string {
     if (!value) {
@@ -49,15 +60,47 @@ function requireValue(value: string | undefined, name: string): string {
     return value
 }
 
-function localHttpUrl(value: string, label: string): URL {
-    const url = new URL(value)
-    if (
-        url.protocol !== 'http:' ||
-        !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    ) {
-        throw new Error(`${label} must use a local HTTP URL; received ${url.origin}`)
+export function getSupabaseConfig(): { supabaseURL: URL; anonKey: string } {
+    const rawSupabaseUrl = process.env.SUPABASE_URL ?? process.env.API_URL
+    if (isRemoteAllowed() && !rawSupabaseUrl) {
+        throw new Error(
+            'SUPABASE_URL is required for Supabase-backed E2E tests when E2E_ALLOW_REMOTE=1.',
+        )
     }
-    return url
+    const supabaseURL = resolveAllowedUrl(
+        rawSupabaseUrl ?? LOCAL_SUPABASE_FALLBACK,
+        'SUPABASE_URL',
+    )
+    const anonKey = requireValue(getSupabaseAnonKey(), 'SUPABASE_ANON_KEY')
+    return { supabaseURL, anonKey }
+}
+
+function getCredentialsForRole(role: E2ERole): { email: string; password: string } {
+    const envPrefix =
+        role === 'admin'
+            ? 'E2E_ADMIN'
+            : role === 'organizer'
+              ? 'E2E_ORGANIZER'
+              : 'E2E_STAFF'
+    return {
+        email: process.env[`${envPrefix}_EMAIL`] ?? SEEDED_USERS[role].email,
+        password: process.env[`${envPrefix}_PASSWORD`] ?? SEEDED_PASSWORD,
+    }
+}
+
+export function getPendingOrganizerCredentials(): {
+    id: string
+    email: string
+    password: string
+} {
+    return {
+        id: process.env.E2E_PENDING_ORGANIZER_ID ?? SEEDED_PENDING_ORGANIZER.id,
+        email:
+            process.env.E2E_PENDING_ORGANIZER_EMAIL ??
+            SEEDED_PENDING_ORGANIZER.email,
+        password:
+            process.env.E2E_PENDING_ORGANIZER_PASSWORD ?? SEEDED_PASSWORD,
+    }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -88,28 +131,14 @@ async function assertResponse(response: Response, operation: string): Promise<vo
 }
 
 /**
- * Creates a seeded-user password sign-in for non-Guest role fixtures.
- * The helper writes `sb-127-auth-token` and `eirmis.session.role`, but the app
- * currently reads only the mock role string. Issues #215-#218 must not assume
- * real app auth until the app consumes Supabase sessions.
+ * Signs in with email/password against Supabase Auth using the anon key only.
  */
-export async function createLocalRoleStorageState(
-    role: E2ERole,
-    appBaseURL = process.env.E2E_BASE_URL ?? LOCAL_APP_FALLBACK,
-): Promise<BrowserStorageState> {
-    const supabaseURL = localHttpUrl(
-        process.env.SUPABASE_URL ??
-            process.env.API_URL ??
-            LOCAL_SUPABASE_FALLBACK,
-        'SUPABASE_URL',
-    )
-    const appURL = localHttpUrl(appBaseURL, 'E2E_BASE_URL')
-    const anonKey = requireValue(
-        process.env.SUPABASE_ANON_KEY ?? process.env.ANON_KEY,
-        'SUPABASE_ANON_KEY',
-    )
-    const user = SEEDED_USERS[role]
-
+export async function signInWithPassword(
+    email: string,
+    password: string,
+    label = email,
+): Promise<AuthSession> {
+    const { supabaseURL, anonKey } = getSupabaseConfig()
     const signInResponse = await fetch(
         new URL('/auth/v1/token?grant_type=password', supabaseURL),
         {
@@ -118,10 +147,10 @@ export async function createLocalRoleStorageState(
                 apikey: anonKey,
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ email: user.email, password: SEEDED_PASSWORD }),
+            body: JSON.stringify({ email, password }),
         },
     )
-    await assertResponse(signInResponse, `Signing in seeded ${role} user`)
+    await assertResponse(signInResponse, `Signing in ${label}`)
     const session = (await signInResponse.json()) as AuthSession
     if (
         !session.access_token ||
@@ -129,11 +158,33 @@ export async function createLocalRoleStorageState(
         !session.user ||
         typeof session.user !== 'object'
     ) {
-        throw new Error(`Local Supabase returned an incomplete ${role} session.`)
+        throw new Error(`Supabase returned an incomplete session for ${label}.`)
     }
     if (!session.expires_at) {
         session.expires_at = Math.floor(Date.now() / 1000) + session.expires_in
     }
+    return session
+}
+
+/** Signs in a seeded role (with optional E2E_* env overrides). */
+export async function signInRole(role: E2ERole): Promise<AuthSession> {
+    const { email, password } = getCredentialsForRole(role)
+    return signInWithPassword(email, password, `seeded ${role} user`)
+}
+
+/**
+ * Builds Playwright storageState from a live Supabase Auth session so the app's
+ * SupabaseSessionProvider hydrates the authenticated role immediately.
+ */
+export async function createStorageStateForCredentials(
+    role: E2ERole,
+    email: string,
+    password: string,
+    appBaseURL = process.env.E2E_BASE_URL ?? LOCAL_APP_FALLBACK,
+): Promise<BrowserStorageState> {
+    const { supabaseURL } = getSupabaseConfig()
+    const appURL = resolveAllowedUrl(appBaseURL, 'E2E_BASE_URL')
+    const session = await signInWithPassword(email, password, `${role} user`)
 
     const localStorage: BrowserStorageState['origins'][number]['localStorage'] = [
         { name: 'eirmis.session.role', value: role },
@@ -149,4 +200,15 @@ export async function createLocalRoleStorageState(
         cookies: [],
         origins: [{ origin: appURL.origin, localStorage }],
     }
+}
+
+/**
+ * Creates a live Supabase Auth password sign-in storageState for non-Guest role fixtures.
+ */
+export async function createLocalRoleStorageState(
+    role: E2ERole,
+    appBaseURL = process.env.E2E_BASE_URL ?? LOCAL_APP_FALLBACK,
+): Promise<BrowserStorageState> {
+    const { email, password } = getCredentialsForRole(role)
+    return createStorageStateForCredentials(role, email, password, appBaseURL)
 }

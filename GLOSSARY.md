@@ -43,3 +43,15 @@ _Avoid_: Roster ceiling, allocated party ceiling, party slots
 **Headcount Increase Request**:
 A guest's request to raise an accepted invitation's party size limit by a specified number of additional attendees, which an organizer either approves in full or rejects.
 _Avoid_: Extra headcount ticket, capacity bump request
+
+**System Administrator**:
+A provisioned operator who verifies organizer accounts and manages organization-wide defaults without access to individual event guest lists, RSVPs, or attendee records.
+_Avoid_: Superuser, event admin, org owner
+
+**Organizer Verification**:
+The manual approval gate through which a System Administrator transitions a newly registered organizer from pending to active so they may create and manage events.
+_Avoid_: Organizer onboarding, KYC
+
+**Organization Settings**:
+The single set of organization-wide configuration and security defaults managed exclusively by System Administrators.
+_Avoid_: Tenant config, system preferences, global flags

@@ -15,6 +15,29 @@ INSERT INTO auth.users (
   ('44444444-4444-4444-4444-444444444444', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'staff@example.com', crypt('password123', gen_salt('bf')), now(), now(), '{"provider":"email","providers":["email"]}', '{"role":"staff","full_name":"Synthetic Staff"}', now(), now(), '', '', '', '')
 ON CONFLICT (id) DO NOTHING;
 
+-- Additional 20 deterministic pending organizers for verification queue pagination (>= 21 total)
+INSERT INTO auth.users (
+  id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+  last_sign_in_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change
+)
+SELECT
+  format('11111111-1111-1111-1111-1111111120%s', lpad(n::text, 2, '0'))::uuid,
+  '00000000-0000-0000-0000-000000000000',
+  'authenticated',
+  'authenticated',
+  format('pending-organizer-%s@example.com', lpad(n::text, 2, '0')),
+  crypt('password123', gen_salt('bf')),
+  now(),
+  now(),
+  '{"provider":"google","providers":["google"]}'::jsonb,
+  format('{"role":"organizer","full_name":"Synthetic Organizer %s"}', lpad(n::text, 2, '0'))::jsonb,
+  timestamp with time zone '2026-09-01T00:00:00Z' + (n * interval '1 hour'),
+  timestamp with time zone '2026-09-01T00:00:00Z' + (n * interval '1 hour'),
+  '', '', '', ''
+FROM generate_series(1, 20) AS n
+ON CONFLICT (id) DO NOTHING;
+
 -- Link Auth Identities for password login
 INSERT INTO auth.identities (
   id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at
@@ -32,13 +55,30 @@ WHERE email IN (
 ON CONFLICT DO NOTHING;
 
 -- 2. Profiles
-INSERT INTO public.organizer_profiles (id, email, full_name, status)
+INSERT INTO public.organizer_profiles (id, email, full_name, status, created_at, updated_at)
 VALUES 
-  ('11111111-1111-1111-1111-111111111111', 'organizer@example.com', 'Synthetic Organizer', 'active'),
-  ('11111111-1111-1111-1111-111111111112', 'organizer2@example.com', 'Synthetic Organizer', 'pending')
+  ('11111111-1111-1111-1111-111111111111', 'organizer@example.com', 'Synthetic Organizer', 'active', timestamp with time zone '2026-09-02T01:00:00Z', timestamp with time zone '2026-09-02T01:00:00Z'),
+  ('11111111-1111-1111-1111-111111111112', 'organizer2@example.com', 'Synthetic Organizer', 'pending', timestamp with time zone '2026-09-02T00:00:00Z', timestamp with time zone '2026-09-02T00:00:00Z')
 ON CONFLICT (id) DO UPDATE SET
   full_name = EXCLUDED.full_name,
-  status = EXCLUDED.status;
+  status = EXCLUDED.status,
+  created_at = EXCLUDED.created_at,
+  updated_at = EXCLUDED.updated_at;
+
+INSERT INTO public.organizer_profiles (id, email, full_name, status, created_at, updated_at)
+SELECT
+  format('11111111-1111-1111-1111-1111111120%s', lpad(n::text, 2, '0'))::uuid,
+  format('pending-organizer-%s@example.com', lpad(n::text, 2, '0')),
+  format('Synthetic Organizer %s', lpad(n::text, 2, '0')),
+  'pending',
+  timestamp with time zone '2026-09-01T00:00:00Z' + (n * interval '1 hour'),
+  timestamp with time zone '2026-09-01T00:00:00Z' + (n * interval '1 hour')
+FROM generate_series(1, 20) AS n
+ON CONFLICT (id) DO UPDATE SET
+  full_name = EXCLUDED.full_name,
+  status = EXCLUDED.status,
+  created_at = EXCLUDED.created_at,
+  updated_at = EXCLUDED.updated_at;
 
 INSERT INTO public.admin_profiles (id, email, full_name)
 VALUES ('22222222-2222-2222-2222-222222222222', 'admin@example.com', 'Synthetic Admin')
