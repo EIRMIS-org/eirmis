@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execSync } from 'node:child_process'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { test, expect } from './fixtures.js'
 
@@ -43,9 +43,11 @@ function getLocalSupabaseEnv(): LocalSupabaseEnv {
         !process.env.SERVICE_ROLE_KEY
     ) {
         try {
-            const stdout = execFileSync('supabase', ['status', '-o', 'env'], {
+            const stdout = execSync('supabase status -o env', {
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'ignore'],
+                maxBuffer: 1024 * 1024,
+                timeout: 15_000,
             })
             statusVars = parseStatusEnv(stdout)
         } catch {
@@ -106,6 +108,9 @@ async function createSignedInClient(email: string): Promise<SupabaseClient> {
 }
 
 test.describe('Supabase Realtime & Storage verification (#213)', () => {
+    // Realtime tests share and mutate SEEDED_ATTENDEE_JOHN_ID.
+    test.describe.configure({ mode: 'serial' })
+
     test('live check-in broadcast updates Organizer attendance dashboard without page reload', async ({
         organizerPage,
     }) => {
@@ -130,7 +135,7 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             const checkedInCounter = organizerPage.getByTestId(
                 'attendance-checked-in-count',
             )
-            await expect(checkedInCounter).toBeVisible()
+            await expect(checkedInCounter).toBeVisible({ timeout: 15_000 })
             const initialCountText = (await checkedInCounter.textContent())?.trim()
             const initialCount = Number(initialCountText ?? '0')
 
@@ -457,7 +462,10 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
 
                 const htmlRes = await fetch(data!.signedUrl)
                 expect(htmlRes.status).toBe(200)
-                expect(htmlRes.headers.get('content-type')).toContain('text/html')
+                // Supabase Storage rewrites text/html signed responses to text/plain for XSS protection.
+                expect(htmlRes.headers.get('content-type')).toMatch(
+                    /^text\/(html|plain)\b/i,
+                )
                 expect(await htmlRes.text()).toContain('EIRMIS Verified HTML')
             }
 

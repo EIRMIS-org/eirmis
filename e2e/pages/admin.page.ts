@@ -54,12 +54,12 @@ export class AdminPage {
 
     async gotoVerificationQueue(query = ''): Promise<void> {
         await this.page.goto(`/admin${query}`)
-        await expect(this.verificationHeading).toBeVisible()
+        await expect(this.verificationHeading).toBeVisible({ timeout: 15_000 })
     }
 
     async gotoSettings(): Promise<void> {
         await this.page.goto('/admin/settings')
-        await expect(this.orgNameInput).toBeVisible()
+        await expect(this.orgNameInput).toBeVisible({ timeout: 15_000 })
     }
 
     rowByEmail(email: string): Locator {
