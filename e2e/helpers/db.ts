@@ -50,3 +50,50 @@ export async function dbDelete(
         throw new Error(`DB cleanup of ${table} failed with HTTP ${response.status}.`)
     }
 }
+/** Service-role insert; returns the created row. For fixtures only. */
+export async function dbInsert<T = Record<string, unknown>>(
+    table: string,
+    row: Record<string, unknown>,
+): Promise<T> {
+    const { url, key } = getServiceConfig()
+    const response = await fetch(new URL(`/rest/v1/${table}`, url), {
+        method: 'POST',
+        headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=representation',
+        },
+        body: JSON.stringify(row),
+    })
+    if (!response.ok) {
+        throw new Error(
+            `DB insert into ${table} failed with HTTP ${response.status}: ${await response.text()}`,
+        )
+    }
+    const rows = (await response.json()) as T[]
+    return rows[0]
+}
+
+/** Deletes one test event and everything hanging off it, children first. */
+export async function cleanupEventBySlug(slug: string): Promise<void> {
+    const [event] = await dbSelect<{ id: string }>('events', {
+        slug: `eq.${slug}`,
+        select: 'id',
+    })
+    if (!event) return
+
+    const invitations = await dbSelect<{ id: string }>('invitations', {
+        event_id: `eq.${event.id}`,
+        select: 'id',
+    })
+    if (invitations.length > 0) {
+        const ids = `in.(${invitations.map((i) => i.id).join(',')})`
+        await dbDelete('headcount_increase_requests', { invitation_id: ids })
+        await dbDelete('attendees', { invitation_id: ids })
+    }
+    await dbDelete('email_logs', { event_id: `eq.${event.id}` })
+    await dbDelete('checkin_assignments', { event_id: `eq.${event.id}` })
+    await dbDelete('invitations', { event_id: `eq.${event.id}` })
+    await dbDelete('events', { id: `eq.${event.id}` })
+}
