@@ -468,6 +468,7 @@ export function createReminderSchedule(
     return request('POST', '/rest/v1/reminder_schedules', {
         body,
         headers: { Prefer: 'return=representation' },
+        single: false,
     });
 }
 
@@ -479,6 +480,7 @@ export function upsertReminderSchedule(
         body,
         query: { on_conflict: 'event_id,days_before_event' },
         headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        single: false,
     });
 }
 
@@ -491,6 +493,7 @@ export function updateReminderSchedule(
         query: { id: `eq.${id}` },
         body,
         headers: { Prefer: 'return=representation' },
+        single: false,
     });
 }
 

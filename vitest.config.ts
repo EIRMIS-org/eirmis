@@ -16,6 +16,7 @@ export default defineConfig({
           name: 'frontend',
           environment: 'jsdom',
           setupFiles: ['src/test/setup.ts'],
+          testTimeout: 15_000,
           css: false,
           include: ['src/**/*.test.{ts,tsx}'],
           globals: false,

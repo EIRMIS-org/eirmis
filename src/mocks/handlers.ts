@@ -105,7 +105,7 @@ const exampleEvent: Event = {
   address: "123 Rizal Avenue",
   city: "Cebu City",
   capacity: 500,
-  rsvp_deadline: "2026-12-01T23:59:59+08:00",
+  rsvp_deadline: "2026-12-14T23:59:59+08:00",
   visibility_mode: "open_registration",
   status: "published",
   deleted_at: null,

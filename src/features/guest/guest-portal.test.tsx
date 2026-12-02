@@ -729,7 +729,7 @@ describe('Guest Portal (Task 08)', () => {
             title: 'Annual Gala 2026',
             starts_at: '2026-12-15T18:00:00+08:00',
             event_timezone: 'Asia/Manila',
-            rsvp_deadline: '2026-12-01T23:59:59+08:00',
+            rsvp_deadline: '2026-12-14T23:59:59+08:00',
             status: 'draft',
           },
         ]),
