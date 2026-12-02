@@ -5,9 +5,11 @@
  * `POST /functions/v1/checkin/scan`.
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { QrCodeIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { SessionContext } from '@/app/providers/use-session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
@@ -30,6 +32,8 @@ export function ScanSimulator({
 }: ScanSimulatorProps) {
     const [tokenInput, setTokenInput] = useState('')
     const scanMutation = useScanCheckIn()
+    const session = useContext(SessionContext)
+    const navigate = useNavigate()
 
     /**
      * Submits a QR token and dispatches the resulting scan state.
@@ -62,7 +66,17 @@ export function ScanSimulator({
             }
         } catch (error) {
             if (error instanceof ApiError) {
-                if (error.status === 422) {
+                if (error.status === 401) {
+                    dispatch({ type: 'SCAN_RESET' })
+                    toast.error('Your session has expired. Please sign in again.')
+                    try {
+                        await session?.signOut()
+                    } catch {
+                        // Ignore sign-out errors when session is already expired.
+                    }
+                    navigate('/', { replace: true })
+                    return
+                } else if (error.status === 422) {
                     if (error.code === 'EVENT_MISMATCH') {
                         dispatch({
                             type: 'SCAN_FAILED_WRONG_EVENT',
@@ -87,8 +101,10 @@ export function ScanSimulator({
                 }
             } else {
                 dispatch({
-                    type: 'SCAN_FAILED_INVALID_TOKEN',
-                    message: (error as Error).message || 'Network error scanning QR token',
+                    type: 'SCAN_FAILED_NETWORK',
+                    message:
+                        (error as Error).message ||
+                        'Network error scanning QR token. Check your connection and try again.',
                 })
             }
         }
