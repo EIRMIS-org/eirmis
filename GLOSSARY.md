@@ -55,3 +55,19 @@ _Avoid_: Organizer onboarding, KYC
 **Organization Settings**:
 The single set of organization-wide configuration and security defaults managed exclusively by System Administrators.
 _Avoid_: Tenant config, system preferences, global flags
+
+**Check-in Staff**:
+An event-scoped operator granted permission to scan attendee QR passes and view the attendee list only for events to which they hold an active Check-in Assignment.
+_Avoid_: Scanner user, gate admin
+
+**Check-in Assignment**:
+An organizer's grant of check-in access for a specific event to a staff member, which moves through `invited`, `active`, and `revoked` states; only an `active` assignment authorizes scanning during the event's active date or time window.
+_Avoid_: Staff link, gate permission
+
+**Checked-in Attendance**:
+The count of approved attendees for an event who have completed a verified check-in, distinct from Approved Headcount.
+_Avoid_: Headcount, total guests
+
+**Re-entry**:
+A subsequent scan of an already checked-in attendee's valid pass, treated as a non-mutating warning that preserves the original check-in timestamp and actor rather than incrementing Checked-in Attendance.
+_Avoid_: Duplicate check-in error, second entry

@@ -331,6 +331,14 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
 
+      - name: Configure local Edge Function secrets for E2E
+        shell: bash
+        run: |
+          QR_SECRET="e2e-local-qr-signing-secret-ci-only"
+          echo "::add-mask::$QR_SECRET"
+          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" > supabase/functions/.env
+          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" >> "$GITHUB_ENV"
+
       - name: Start local Supabase
         run: bash .github/scripts/start-supabase.sh
 

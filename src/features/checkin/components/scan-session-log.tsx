@@ -58,6 +58,11 @@ const OUTCOME_BADGE_META: Record<
         variant: 'error',
         Icon: XCircleIcon,
     },
+    'network-error': {
+        label: 'Network Error',
+        variant: 'error',
+        Icon: XCircleIcon,
+    },
 }
 
 export function ScanSessionLog({ entries, onClear }: ScanSessionLogProps) {

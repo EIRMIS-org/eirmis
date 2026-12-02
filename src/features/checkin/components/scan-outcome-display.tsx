@@ -59,7 +59,17 @@ export function ScanOutcomeDisplay({
         case 'already-checked-in':
             status = 'duplicate'
             title = 'Duplicate Scan Detected'
-            subtitle = data.message || `Already checked in at ${data.originalCheckInTime || 'an earlier gate'}`
+            if (data.originalCheckInTime) {
+                const baseMessage = data.message?.trim()
+                subtitle =
+                    baseMessage && baseMessage.includes(data.originalCheckInTime)
+                        ? baseMessage
+                        : baseMessage
+                          ? `${baseMessage} Original check-in: ${data.originalCheckInTime}.`
+                          : `Already checked in at ${data.originalCheckInTime}`
+            } else {
+                subtitle = data.message || 'Already checked in at an earlier gate'
+            }
             break
 
         case 'invalid-token':
@@ -80,7 +90,20 @@ export function ScanOutcomeDisplay({
             subtitle = data.message || "You're not assigned to this event."
             notes = 'Ask the organizer to assign you to this event.'
             break
+
+        case 'network-error':
+            status = 'rejected'
+            title = 'Network Error — Scan Not Recorded'
+            subtitle =
+                data.message ||
+                'Could not reach the check-in server. Check your connection and try again.'
+            break
     }
+
+    const displayTimestamp =
+        data.status === 'already-checked-in'
+            ? data.originalCheckInTime || data.scannedAt || 'Earlier'
+            : data.scannedAt || 'Just now'
 
     return (
         <div className="space-y-2">
@@ -91,7 +114,7 @@ export function ScanOutcomeDisplay({
                 attendeeName={data.attendeeName || 'Unknown Attendee'}
                 ticketCode={data.ticketCode || 'TOKEN-N/A'}
                 ticketTier={data.ticketTier || 'General'}
-                scannedAt={data.scannedAt || 'Just now'}
+                scannedAt={displayTimestamp}
                 notes={notes}
                 onNextScan={onReset}
                 onOverride={data.status === 'unauthorized' ? undefined : onManualSearch}

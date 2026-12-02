@@ -18,6 +18,7 @@ export type ScanStatus =
     | 'invalid-token'
     | 'wrong-event'
     | 'unauthorized'
+    | 'network-error'
 
 export interface ScanResultData {
     status: ScanStatus
@@ -38,6 +39,7 @@ export type ScanMachineAction =
     | { type: 'SCAN_FAILED_INVALID_TOKEN'; message?: string }
     | { type: 'SCAN_FAILED_WRONG_EVENT'; expectedEvent?: string; message?: string }
     | { type: 'SCAN_FAILED_UNAUTHORIZED'; message?: string }
+    | { type: 'SCAN_FAILED_NETWORK'; message?: string }
     | { type: 'SCAN_RESET' }
 
 export const initialScanState: ScanResultData = {
@@ -106,6 +108,15 @@ export function scanResultReducer(
                 message: action.message ?? "You're not assigned to this event.",
             }
 
+        case 'SCAN_FAILED_NETWORK':
+            return {
+                status: 'network-error',
+                ticketCode: state.ticketCode,
+                message:
+                    action.message ??
+                    'Could not reach the check-in server. Check your connection and try again.',
+            }
+
         case 'SCAN_RESET':
             return initialScanState
 
@@ -157,6 +168,7 @@ const TERMINAL_SCAN_OUTCOMES: ReadonlySet<ScanStatus> = new Set<ScanLogOutcome>(
     'invalid-token',
     'wrong-event',
     'unauthorized',
+    'network-error',
 ])
 
 export function isScanLogOutcome(status: ScanStatus): status is ScanLogOutcome {

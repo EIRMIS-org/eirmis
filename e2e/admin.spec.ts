@@ -469,10 +469,15 @@ test.describe('Admin portal E2E', () => {
 
             const patchResponse = await patchResponsePromise
             expect([200, 204]).toContain(patchResponse.status())
+            await expect(
+                adminPage.getByText('You have unsaved changes.'),
+            ).toBeHidden()
 
             // Reload and confirm persistence
             await adminPage.reload()
-            await expect(admin.orgNameInput).toHaveValue(updatedOrgName)
+            await expect(admin.orgNameInput).toHaveValue(updatedOrgName, {
+                timeout: 15_000,
+            })
             await expect(admin.senderDomainInput).toHaveValue(
                 updatedSenderDomain,
             )

@@ -23,6 +23,7 @@ const WEB_SERVER_BLOCKED_ENV_KEYS = new Set([
     'SUPABASE_SECRET_KEY',
     'SECRET_KEY',
     'JWT_SECRET',
+    'QR_SIGNING_SECRET',
 ])
 
 function parseSupabaseStatus(output: string): Record<string, string> {
