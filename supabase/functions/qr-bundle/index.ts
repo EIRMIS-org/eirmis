@@ -2,7 +2,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import QRCode from "npm:qrcode@1.5.4";
 import { PDFDocument, rgb, StandardFonts } from "npm:pdf-lib@1.17.1";
-import { resolveResendFrom, resolveResendTo } from "../_shared/resend.ts";
+import {
+  hasEmailTransport,
+  readEmailTransportConfig,
+  sendEmail,
+} from "../_shared/email.ts";
 import {
   readQrSigningSecret,
   signQrToken,
@@ -332,9 +336,7 @@ export async function handleQrBundleRequest(req: Request): Promise<Response> {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const resendApiKey = Deno.env.get("RESEND_API_KEY");
-  const resendFromEmail =
-    Deno.env.get("RESEND_FROM_EMAIL") || "EIRMIS <noreply@eirmis.local>";
+  const emailConfig = readEmailTransportConfig();
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const qrSigningSecret = readQrSigningSecret();
   const authorization = req.headers.get("Authorization");
@@ -342,7 +344,7 @@ export async function handleQrBundleRequest(req: Request): Promise<Response> {
   if (
     !supabaseUrl ||
     !supabaseAnonKey ||
-    !resendApiKey ||
+    !hasEmailTransport({ ...emailConfig, requireFromEmail: false }) ||
     !supabaseServiceRoleKey ||
     !qrSigningSecret
   ) {
@@ -848,15 +850,9 @@ export async function handleQrBundleRequest(req: Request): Promise<Response> {
         passes: passesWithPngBase64,
       });
 
-      const resendResponse = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: resolveResendFrom(resendFromEmail),
-          to: [resolveResendTo(guest.email, resolveResendFrom(resendFromEmail))],
+      const sentEmail = await sendEmail(
+        {
+          to: [guest.email],
           subject: event.title
             ? `Your QR Code Passes for ${event.title}`
             : "Your EIRMIS QR codes",
@@ -867,30 +863,15 @@ export async function handleQrBundleRequest(req: Request): Promise<Response> {
           attachments: [
             {
               filename: "qr-codes.pdf",
-              content: bytesToBase64(pdfBytes),
+              contentBase64: bytesToBase64(pdfBytes),
+              contentType: "application/pdf",
             },
           ],
-        }),
-      });
+        },
+        emailConfig,
+      );
 
-      const resendResponseBody = await resendResponse.json();
-      if (!resendResponse.ok) {
-        throw new Error(
-          `Resend request failed (${resendResponse.status}): ${JSON.stringify(
-            resendResponseBody,
-          )}`,
-        );
-      }
-
-      if (
-        !resendResponseBody ||
-        typeof resendResponseBody !== "object" ||
-        typeof (resendResponseBody as { id?: unknown }).id !== "string"
-      ) {
-        throw new Error("Resend response did not include a message ID.");
-      }
-
-      resendMessageId = (resendResponseBody as { id: string }).id;
+      resendMessageId = sentEmail.id;
     } catch (error) {
       console.error(
         `Failed to send QR bundle for invitation ${invitation.id}:`,

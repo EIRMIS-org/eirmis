@@ -336,7 +336,12 @@ jobs:
         run: |
           QR_SECRET="e2e-local-qr-signing-secret-ci-only"
           echo "::add-mask::$QR_SECRET"
-          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" > supabase/functions/.env
+          {
+            printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET"
+            printf 'LOCAL_SMTP_HOST=supabase_inbucket_eirmis\n'
+            printf 'LOCAL_SMTP_PORT=1025\n'
+            printf 'RESEND_FROM_EMAIL=EIRMIS <noreply@eirmis.local>\n'
+          } > supabase/functions/.env
           printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" >> "$GITHUB_ENV"
 
       - name: Start local Supabase

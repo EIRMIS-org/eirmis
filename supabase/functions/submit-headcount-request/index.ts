@@ -1,6 +1,10 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
-import { resolveResendFrom, resolveResendTo } from "../_shared/resend.ts";
+import {
+  hasEmailTransport,
+  readEmailTransportConfig,
+  sendEmail,
+} from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,16 +39,14 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const resendApiKey = Deno.env.get("RESEND_API_KEY");
-  const resendFromEmail = Deno.env.get("RESEND_FROM_EMAIL");
+  const emailConfig = readEmailTransportConfig();
   const authorization = req.headers.get("Authorization");
 
   if (
     !supabaseUrl ||
     !supabaseAnonKey ||
     !supabaseServiceRoleKey ||
-    !resendApiKey ||
-    !resendFromEmail
+    !hasEmailTransport({ ...emailConfig, requireFromEmail: true })
   ) {
     console.error("Headcount submission function is missing required configuration.");
     return errorResponse("FUNCTION_NOT_CONFIGURED", "Function is not configured.", 500);
@@ -242,60 +244,34 @@ serve(async (req) => {
     );
   };
 
-  let resendResponse: Response;
+  let sentMessageId: string;
   try {
-    resendResponse = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: resolveResendFrom(resendFromEmail),
-        to: [resolveResendTo(organizer.email, resolveResendFrom(resendFromEmail))],
+    const sent = await sendEmail(
+      {
+        to: [organizer.email],
         subject: `New headcount request for ${event.title}`,
         text: [
           `${guest.full_name} has submitted a headcount increase request for ${event.title}.`,
           `Additional attendees requested: ${headcountRequest.requested_additional_heads}.`,
           headcountRequest.note ? `Note: ${headcountRequest.note}` : null,
-        ].filter((line): line is string => line !== null).join("\n\n"),
-      }),
-    });
+        ]
+          .filter((line): line is string => line !== null)
+          .join("\n\n"),
+      },
+      emailConfig,
+    );
+    sentMessageId = sent.id;
   } catch (error) {
     return await markEmailFailed(
-      error instanceof Error ? error.message : "Resend request failed.",
+      error instanceof Error ? error.message : "Email delivery failed.",
     );
-  }
-
-  let resendBody: unknown;
-  try {
-    resendBody = await resendResponse.json();
-  } catch {
-    return await markEmailFailed(
-      `Resend returned an invalid response (${resendResponse.status}).`,
-    );
-  }
-
-  if (!resendResponse.ok) {
-    return await markEmailFailed(
-      `Resend request failed (${resendResponse.status}): ${JSON.stringify(resendBody)}`,
-    );
-  }
-
-  if (
-    resendBody === null ||
-    typeof resendBody !== "object" ||
-    !("id" in resendBody) ||
-    typeof resendBody.id !== "string"
-  ) {
-    return await markEmailFailed("Resend response did not include a message ID.");
   }
 
   const { data: sentEmailLog, error: sentLogError } = await serviceClient
     .from("email_logs")
     .update({
       status: "sent",
-      provider_message_id: resendBody.id,
+      provider_message_id: sentMessageId,
       sent_at: new Date().toISOString(),
     })
     .eq("id", emailLog.id)

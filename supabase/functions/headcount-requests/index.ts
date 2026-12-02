@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
-import { resolveResendFrom, resolveResendTo } from "../_shared/resend.ts";
+import { readEmailTransportConfig, sendEmail } from "../_shared/email.ts";
 import {
   createHeadcountDecisionHandler,
   type HeadcountDecisionRpcResult,
@@ -14,8 +14,7 @@ serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const resendApiKey = Deno.env.get("RESEND_API_KEY");
-  const resendFromEmail = Deno.env.get("RESEND_FROM_EMAIL");
+  const emailConfig = readEmailTransportConfig();
 
   let serviceClient: ReturnType<typeof createClient> | null = null;
   const getServiceClient = () => {
@@ -29,8 +28,9 @@ serve(async (req) => {
     supabaseUrl,
     supabaseAnonKey,
     supabaseServiceRoleKey,
-    resendApiKey,
-    resendFromEmail,
+    resendApiKey: emailConfig.resendApiKey,
+    resendFromEmail: emailConfig.resendFromEmail,
+    localSmtpHost: emailConfig.localSmtpHost,
 
     async getAuthUser(authorization) {
       const authClient = createClient(supabaseUrl!, supabaseAnonKey!, {
@@ -163,55 +163,23 @@ serve(async (req) => {
         );
       };
 
-      const fromAddress = resolveResendFrom(resendFromEmail!);
-      let resendResponse: Response;
+      let sentMessageId: string;
       try {
-        resendResponse = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${resendApiKey!}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: fromAddress,
-            to: [resolveResendTo(guest.email, fromAddress)],
+        const sent = await sendEmail(
+          {
+            to: [guest.email],
             subject,
             text: textLines
               .filter((line): line is string => line !== null)
               .join("\n\n"),
-          }),
-        });
+          },
+          emailConfig,
+        );
+        sentMessageId = sent.id;
       } catch (error) {
         await markEmailFailed(
-          error instanceof Error ? error.message : "Resend request failed.",
+          error instanceof Error ? error.message : "Email delivery failed.",
         );
-        return;
-      }
-
-      let resendBody: unknown;
-      try {
-        resendBody = await resendResponse.json();
-      } catch {
-        await markEmailFailed(
-          `Resend returned an invalid response (${resendResponse.status}).`,
-        );
-        return;
-      }
-
-      if (!resendResponse.ok) {
-        await markEmailFailed(
-          `Resend request failed (${resendResponse.status}): ${JSON.stringify(resendBody)}`,
-        );
-        return;
-      }
-
-      if (
-        resendBody === null ||
-        typeof resendBody !== "object" ||
-        !("id" in resendBody) ||
-        typeof resendBody.id !== "string"
-      ) {
-        await markEmailFailed("Resend response did not include a message ID.");
         return;
       }
 
@@ -219,7 +187,7 @@ serve(async (req) => {
         .from("email_logs")
         .update({
           status: "sent",
-          provider_message_id: resendBody.id,
+          provider_message_id: sentMessageId,
           sent_at: new Date().toISOString(),
         })
         .eq("id", emailLog.id);

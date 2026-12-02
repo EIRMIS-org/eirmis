@@ -71,3 +71,11 @@ _Avoid_: Headcount, total guests
 **Re-entry**:
 A subsequent scan of an already checked-in attendee's valid pass, treated as a non-mutating warning that preserves the original check-in timestamp and actor rather than incrementing Checked-in Attendance.
 _Avoid_: Duplicate check-in error, second entry
+
+**Organizer**:
+An event owner whose account must pass Organizer Verification before they can create and publish events, invite guests, review Additional Attendees and Headcount Increase Requests, dispatch QR Bundles, and review Checked-in Attendance and audit history for their own events.
+_Avoid_: Event host, event manager
+
+**QR Bundle**:
+A compiled set of check-in QR passes for all approved attendees on an accepted invitation, delivered to the invited guest either automatically once all pending Additional Attendees on that invitation have been decided or manually by the Organizer.
+_Avoid_: Pass pack, ticket email, QR PDF

@@ -1,3 +1,5 @@
+import { hasEmailTransport } from "../_shared/email.ts";
+
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -32,6 +34,7 @@ export interface HeadcountDecisionDependencies {
   supabaseServiceRoleKey: string | undefined;
   resendApiKey: string | undefined;
   resendFromEmail: string | undefined;
+  localSmtpHost?: string | undefined;
   getAuthUser: (authorization: string) => Promise<{
     userId: string | null;
     error: { message: string } | null;
@@ -125,8 +128,12 @@ export function createHeadcountDecisionHandler(
       !deps.supabaseUrl ||
       !deps.supabaseAnonKey ||
       !deps.supabaseServiceRoleKey ||
-      !deps.resendApiKey ||
-      !deps.resendFromEmail
+      !hasEmailTransport({
+        resendApiKey: deps.resendApiKey,
+        resendFromEmail: deps.resendFromEmail,
+        localSmtpHost: deps.localSmtpHost,
+        requireFromEmail: true,
+      })
     ) {
       console.error("Headcount decision function is missing required configuration.");
       return errorResponse("FUNCTION_NOT_CONFIGURED", "Function is not configured.", 500);

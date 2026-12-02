@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import {
     useMutation,
     useQueryClient,
@@ -5,6 +6,7 @@ import {
     type QueryKey,
 } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { SessionContext } from '@/app/providers/use-session';
 import { ApiError } from './index';
 
 function errorDescription(error: unknown): string | undefined {
@@ -29,6 +31,7 @@ export function useApiMutation<TData, TVariables>(
     options?: UseApiMutationOptions<TData, TVariables>,
 ) {
     const queryClient = useQueryClient();
+    const session = useContext(SessionContext);
 
     return useMutation({
         mutationFn,
@@ -44,6 +47,16 @@ export function useApiMutation<TData, TVariables>(
             await options?.onSuccess?.(data, variables);
         },
         onError: async (error, variables) => {
+            if (error instanceof ApiError && error.status === 401) {
+                toast.error('Your session has expired. Please sign in again.');
+                try {
+                    await session?.signOut();
+                } catch {
+                    // Ignore sign-out errors when session is already expired.
+                }
+                await options?.onError?.(error, variables);
+                return;
+            }
             if (options?.showErrorToast !== false) {
                 toast.error(
                     error instanceof ApiError ? error.message : 'Request failed',
