@@ -21,10 +21,26 @@ test.afterAll(async () => {
 
 test('organizer journey (#215)', async ({ organizerPage: page }) => {
     test.setTimeout(120_000)
-    
+
+    // TEMP debugging: log failed requests and console errors
+    page.on('response', (r) => {
+        if (r.status() >= 400) {
+            console.log('HTTP', r.status(), r.request().method(), new URL(r.url()).pathname)
+        }
+    })
+    page.on('console', (m) => {
+        if (m.type() === 'error') console.log('CONSOLE ERROR:', m.text().slice(0, 200))
+    })
+
+    // TEMP: give the freshly issued login token a moment before first use
+    await page.waitForTimeout(3000)
+
     await test.step('1. Organizer A creates and publishes event', async () => {
         await page.goto('/organizer')
-        await page.getByRole('button', { name: 'Create event' }).click()
+        await page.waitForTimeout(5000)
+        console.log('URL:', page.url())
+        console.log('PAGE TEXT:', (await page.locator('body').innerText()).slice(0, 500))
+        await page.getByRole('button', { name: 'Create event' }).click({ timeout: 15_000 })
 
         // Screen 1: Basics
         await page.getByRole('textbox', { name: 'Event title *' }).fill(title)
@@ -91,14 +107,31 @@ test('organizer journey (#215)', async ({ organizerPage: page }) => {
         const [inviteRes] = await Promise.all([
             page.waitForResponse(
                 (r) =>
-                    r.url().includes('/rest/v1/') &&
+                    r.url().includes('/rest/v1/invitations') &&
                     r.request().method() === 'POST',
             ),
             page.getByRole('button', { name: 'Save invitation' }).click(),
         ])
-        expect(inviteRes.ok()).toBeTruthy()
+        expect(inviteRes.status()).toBe(201)
 
         await expect(page.getByText('Synthetic Guest').first()).toBeVisible()
-        await expect(page.getByText('pending').first()).toBeVisible()
+
+        // Check the stored invitation row
+        const [event] = await dbSelect<{ id: string }>('events', {
+            slug: `eq.${slug}`,
+            select: 'id',
+        })
+        const invitations = await dbSelect<{
+            guest_id: string
+            status: string
+            max_party_size: number
+        }>('invitations', {
+            event_id: `eq.${event.id}`,
+            select: 'guest_id,status,max_party_size',
+        })
+        expect(invitations).toHaveLength(1)
+        expect(invitations[0].guest_id).toBe(GUEST_A_ID)
+        expect(invitations[0].status).toBe('pending')
+        console.log('max_party_size stored:', invitations[0].max_party_size)
     })
 })
