@@ -13,6 +13,11 @@ const dt = (daysFromNow: number, hour: number) => {
 const runId = Date.now()
 const title = `E2E Acquaintance ${runId}`
 const slug = `e2e-akwe-${runId}`
+const GUEST_A_ID = SEEDED_USERS.guest.id
+
+test.afterAll(async () => {
+    await dbDelete('events', { slug: `eq.${slug}` })
+})
 
 test('organizer journey (#215)', async ({ organizerPage: page }) => {
     await test.step('1. Organizer A creates and publishes event', async () => {
@@ -64,5 +69,23 @@ test('organizer journey (#215)', async ({ organizerPage: page }) => {
         // Proof it persisted: reload and check the status is still published
         await page.reload()
         await expect(page.getByText('published').first()).toBeVisible()
+    })
+        await test.step('2. Organizer A invites Guest A', async () => {
+        await page.getByRole('button', { name: 'Add Invitation' }).click()
+        await page.getByLabel('Guest ID').fill(GUEST_A_ID)
+        await page.getByRole('spinbutton', { name: 'Party size' }).fill('2')
+
+        const [inviteRes] = await Promise.all([
+            page.waitForResponse(
+                (r) =>
+                    r.url().includes('/rest/v1/') &&
+                    r.request().method() === 'POST',
+            ),
+            page.getByRole('button', { name: 'Save invitation' }).click(),
+        ])
+        expect(inviteRes.ok()).toBeTruthy()
+
+        await expect(page.getByText('Synthetic Guest').first()).toBeVisible()
+        await expect(page.getByText('pending').first()).toBeVisible()
     })
 })
