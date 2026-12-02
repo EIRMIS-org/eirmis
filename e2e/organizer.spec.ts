@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js'
 import { SEEDED_USERS } from './helpers/auth.js'
-import { dbDelete } from './helpers/db.js'
+import { dbDelete, dbSelect } from './helpers/db.js'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dt = (daysFromNow: number, hour: number) => {
@@ -20,6 +20,8 @@ test.afterAll(async () => {
 })
 
 test('organizer journey (#215)', async ({ organizerPage: page }) => {
+    test.setTimeout(120_000)
+    
     await test.step('1. Organizer A creates and publishes event', async () => {
         await page.goto('/organizer')
         await page.getByRole('button', { name: 'Create event' }).click()
@@ -67,8 +69,19 @@ test('organizer journey (#215)', async ({ organizerPage: page }) => {
         expect(patchRes.ok()).toBeTruthy()
 
         // Proof it persisted: reload and check the status is still published
+                // Proof it persisted: reload the page...
         await page.reload()
-        await expect(page.getByText('published').first()).toBeVisible()
+        await expect(page.getByText('published').first()).toBeVisible({
+            timeout: 15_000,
+        })
+
+        // ...and also check the stored row itself in the database
+        const rows = await dbSelect<{ status: string }>('events', {
+            slug: `eq.${slug}`,
+            select: 'status',
+        })
+        expect(rows).toHaveLength(1)
+        expect(rows[0].status).toBe('published')
     })
         await test.step('2. Organizer A invites Guest A', async () => {
         await page.getByRole('button', { name: 'Add Invitation' }).click()
