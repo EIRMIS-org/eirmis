@@ -1,4 +1,6 @@
 import { test, expect } from './fixtures.js'
+import { SEEDED_USERS } from './helpers/auth.js'
+import { dbDelete } from './helpers/db.js'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dt = (daysFromNow: number, hour: number) => {
