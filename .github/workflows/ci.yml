@@ -18,8 +18,9 @@
 #   • The E2E job uses throwaway keys from its local Supabase CLI stack and
 #     masks them in logs. Only the URL and anon key enter GITHUB_ENV; the local
 #     service-role key is not exported. Never add real keys here.
-#   • RESEND_API_KEY and VIRUSTOTAL_API_KEY are Edge Function secrets set via
-#     `supabase secrets set` and are not referenced in this workflow.
+#   • E2E uses synthetic Resend credentials only to satisfy Edge Function
+#     configuration checks; delivery failures are non-fatal for decision tests.
+#     No real email credential is stored or used in this workflow.
 # ────────────────────────────────────────────────────────────────────────────
 
 name: CI
@@ -336,7 +337,8 @@ jobs:
         run: |
           QR_SECRET="e2e-local-qr-signing-secret-ci-only"
           echo "::add-mask::$QR_SECRET"
-          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" > supabase/functions/.env
+          printf 'QR_SIGNING_SECRET=%s\nRESEND_API_KEY=%s\nRESEND_FROM_EMAIL=%s\n' \
+            "$QR_SECRET" "e2e-placeholder-key" "EIRMIS <noreply@eirmis.local>" > supabase/functions/.env
           printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" >> "$GITHUB_ENV"
 
       - name: Start local Supabase

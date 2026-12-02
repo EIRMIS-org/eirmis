@@ -6,7 +6,7 @@ import {
     resolveAllowedUrl,
 } from './env.js'
 
-export type E2ERole = 'organizer' | 'admin' | 'checkin'
+export type E2ERole = 'organizer' | 'admin' | 'checkin' | 'guest'
 
 interface BrowserStorageState {
     cookies: []
@@ -42,6 +42,10 @@ export const SEEDED_USERS: Record<E2ERole, SeededUser> = {
     checkin: {
         id: '44444444-4444-4444-4444-444444444444',
         email: 'staff@example.com',
+    },
+    guest: {
+        id: '33333333-3333-3333-3333-333333333333',
+        email: 'guest@example.com',
     },
 }
 
@@ -81,7 +85,9 @@ function getCredentialsForRole(role: E2ERole): { email: string; password: string
             ? 'E2E_ADMIN'
             : role === 'organizer'
               ? 'E2E_ORGANIZER'
-              : 'E2E_STAFF'
+              : role === 'guest'
+                ? 'E2E_GUEST'
+                : 'E2E_STAFF'
     return {
         email: process.env[`${envPrefix}_EMAIL`] ?? SEEDED_USERS[role].email,
         password: process.env[`${envPrefix}_PASSWORD`] ?? SEEDED_PASSWORD,
