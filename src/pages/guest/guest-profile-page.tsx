@@ -14,6 +14,7 @@ export function GuestProfilePage() {
 
   const guests = useListGuests(
     authUserId ? { auth_user_id: `eq.${authUserId}` } : undefined,
+    { enabled: Boolean(authUserId) },
   )
 
   if (guests.isLoading) {

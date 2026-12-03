@@ -208,30 +208,21 @@ npm run test:e2e
 
 The Playwright web server builds and previews the app at
 `http://127.0.0.1:3000`; because this is a production build served through
-`vite preview`, the development-only MSW worker is off. If local Supabase is
-not running, the test command exits with a `run supabase start first` message.
-The role helper performs a **seeded-user password sign-in** using the anon key.
-Its `SEEDED_PASSWORD` must match the password assigned to seeded users in
-`supabase/seed.sql`. It writes a Supabase session under `sb-127-auth-token` and
-the mock role string under `eirmis.session.role`; however, the app currently
-reads only `eirmis.session.role`, so browser role fixtures exercise only that
-mock role string, not real app authentication. Issues #215-#218 must not assume
-real app auth until the app consumes Supabase sessions. The helper does not
-read or require a service-role key. Tests can request `organizerPage`,
-`adminPage`, `staffPage`, or `guestPage` from `e2e/fixtures.ts`; each fixture
-creates and closes its own browser context. `guestPage` deliberately starts
-with an empty localStorage, no Supabase session, and no persisted role. Guests
-authenticate through the magic link captured with the `mailpit` helper.
-
-The `mailpit` fixture provides `checkpoint()` and
-`waitForMagicLink({ recipient, checkpoint })`; use a unique synthetic email per
-parallel test. A passing Guest helper test requests OTP from local Supabase Auth
-for the seeded guest and confirms that Mailpit captures a local verification
-link for that exact recipient. The app itself still has simulated role
-selection and no guest email sign-in request flow; its app-owned magic-link
-test remains `test.fixme` with that blocker named in `e2e/smoke.spec.ts`. The
-organizer smoke checks the existing mock-auth route. Local E2E tests never
-connect to remote Supabase or automate Google OAuth.
+`vite preview`, `VITE_USE_MOCK` is off and the app runs against live local
+Supabase Auth, PostgREST, Realtime, and Storage. If local Supabase is not
+running, the test command exits with a `run supabase start first` message.
+The role helper performs a **seeded-user password sign-in** using the anon key
+(its `SEEDED_PASSWORD` must match the password assigned to seeded users in
+`supabase/seed.sql`) and persists the real Supabase Auth session so
+`SessionProvider` resolves roles via `resolveLiveSession`. Tests can request
+`organizerPage`, `adminPage`, `staffPage`, or `guestPage` from
+`e2e/fixtures.ts`; each fixture creates and closes its own browser context.
+`guestPage` deliberately starts with an empty `localStorage`, no Supabase
+session, and no persisted role — guests authenticate through the live magic-link
+flow captured with the `mailpit` helper (`checkpoint()` and
+`waitForMagicLink({ recipient, checkpoint })`, using a unique synthetic email
+per parallel test). Local E2E tests never connect to remote Supabase or automate
+Google OAuth.
 
 ### E2E CI artifacts
 

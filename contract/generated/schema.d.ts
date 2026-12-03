@@ -3468,6 +3468,8 @@ export interface operations {
                  */
                 select?: components["parameters"]["SelectParam"];
                 event_id?: string;
+                /** @description Filter assignments to a specific authenticated staff user (e.g. during session resolution). */
+                auth_user_id?: string;
             };
             header?: never;
             path?: never;

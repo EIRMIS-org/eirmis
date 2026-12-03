@@ -5,6 +5,6 @@ import { qk } from '@/lib/api/query-keys';
 export function useListOrganizerProfile() {
     return useQuery({
         queryKey: qk.getOrganizerProfile(),
-        queryFn: getOrganizerProfile,
+        queryFn: () => getOrganizerProfile(),
     });
 }

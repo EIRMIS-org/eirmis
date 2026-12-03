@@ -1,6 +1,6 @@
 -- =============================================================================
 -- pgTAP tests: Storage RLS for `invitation-html` (private) and
---              `invitation-designs` (public read, organizer-scoped writes).
+--              `invitation-designs` (public bucket URLs, organizer-scoped storage.objects access).
 -- =============================================================================
 
 BEGIN;
@@ -117,8 +117,8 @@ SELECT is(
 );
 SELECT is(
   (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-designs' AND name = '21300000-0000-0000-0000-000000000001/hero.png'),
-  1,
-  'anon can read public invitation-designs gallery object'
+  0,
+  'anon cannot list or select invitation-designs storage.objects rows'
 );
 SELECT throws_ok(
   $$INSERT INTO storage.objects (bucket_id, name) VALUES ('invitation-designs', '21300000-0000-0000-0000-000000000001/anon.png')$$,
@@ -153,6 +153,11 @@ SELECT throws_ok(
   NULL,
   'event organizer cannot bypass Edge Function to insert directly into invitation-html'
 );
+SELECT is(
+  (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-designs' AND name = '21300000-0000-0000-0000-000000000001/hero.png'),
+  1,
+  'event organizer can select/list own event folder in invitation-designs'
+);
 SELECT lives_ok(
   $$INSERT INTO storage.objects (bucket_id, name) VALUES ('invitation-designs', '21300000-0000-0000-0000-000000000001/org-upload.png')$$,
   'event organizer can insert into own event folder in invitation-designs'
@@ -165,6 +170,11 @@ SELECT is(
   (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-html' AND name = '21300000-0000-0000-0000-000000000001/passed.html'),
   0,
   'other organizer cannot read passed invitation-html object'
+);
+SELECT is(
+  (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-designs' AND name = '21300000-0000-0000-0000-000000000001/hero.png'),
+  0,
+  'other organizer cannot select/list another organizer event folder in invitation-designs'
 );
 SELECT throws_ok(
   $$INSERT INTO storage.objects (bucket_id, name) VALUES ('invitation-designs', '21300000-0000-0000-0000-000000000001/hijack.png')$$,
@@ -190,6 +200,12 @@ SELECT is(
   (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-html' AND name = '21300000-0000-0000-0000-000000000003/failed.html'),
   0,
   'invited guest cannot read failed invitation-html object'
+);
+
+SELECT is(
+  (SELECT count(*)::int FROM storage.objects WHERE bucket_id = 'invitation-designs' AND name = '21300000-0000-0000-0000-000000000001/hero.png'),
+  0,
+  'invited guest cannot list or select invitation-designs storage.objects rows'
 );
 
 -- 7. Check-in Staff (4444...4444) and Admin (2222...2222) checks

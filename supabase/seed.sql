@@ -1,4 +1,11 @@
 -- =============================================================================
+-- WARNING — LOCAL DEVELOPMENT & CI ONLY — DO NOT RUN ON HOSTED PROJECTS
+-- =============================================================================
+-- This seed file creates synthetic users (including a System Administrator at
+-- `admin@example.com`) with a hardcoded, publicly known password (`password123`).
+-- NEVER execute this file against staging, production, or any hosted Supabase
+-- database.
+-- =============================================================================
 -- Synthetic Seed Data for Local Development & Testing
 -- =============================================================================
 

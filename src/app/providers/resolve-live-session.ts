@@ -100,9 +100,9 @@ export async function resolveLiveSession(
     api: LiveSessionApi = DEFAULT_API,
 ): Promise<ResolvedLiveSession> {
     const [adminProfiles, organizerProfiles, assignments, guests] = await Promise.all([
-        api.getAdminProfile(),
-        api.getOrganizerProfile(),
-        api.listCheckInAssignments(),
+        api.getAdminProfile({ id: eq(user.id) }),
+        api.getOrganizerProfile({ id: eq(user.id) }),
+        api.listCheckInAssignments({ auth_user_id: eq(user.id) }),
         api.listGuests({ auth_user_id: eq(user.id) }),
     ])
 
@@ -142,22 +142,23 @@ export async function resolveLiveSession(
         user.email ??
         ''
 
-    const metaName =
+    const rawMetaName =
         typeof user.user_metadata?.full_name === 'string'
             ? user.user_metadata.full_name
             : typeof user.user_metadata?.name === 'string'
                 ? user.user_metadata.name
-                : ''
+                : undefined
+    const metaName = rawMetaName?.trim() || undefined
 
     const name =
-        (role === 'admin' ? adminRow?.full_name : undefined) ??
-        (role === 'organizer' ? organizerRow?.full_name : undefined) ??
-        (role === 'guest' ? guestRow?.full_name : undefined) ??
-        adminRow?.full_name ??
-        organizerRow?.full_name ??
-        guestRow?.full_name ??
+        (role === 'admin' ? adminRow?.full_name?.trim() || undefined : undefined) ??
+        (role === 'organizer' ? organizerRow?.full_name?.trim() || undefined : undefined) ??
+        (role === 'guest' ? guestRow?.full_name?.trim() || undefined : undefined) ??
+        (adminRow?.full_name?.trim() || undefined) ??
+        (organizerRow?.full_name?.trim() || undefined) ??
+        (guestRow?.full_name?.trim() || undefined) ??
         metaName ??
-        email.split('@')[0] ??
+        (email.split('@')[0]?.trim() || undefined) ??
         'User'
 
     const organizerStatus: OrganizerStatus | null =

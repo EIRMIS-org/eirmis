@@ -259,10 +259,11 @@ function SupabaseSessionProvider({ children }: { children: ReactNode }) {
                 } catch (err) {
                     // Fail closed: never downgrade an authenticated user to `guest`
                     // when identity lookups fail due to network/auth/RLS errors.
-                    lastHydratedRef.current = null
-                    setRole('public')
-                    persistRole('public')
+                    // Ignore stale failures so an older lookup cannot overwrite a newer session.
                     if (seq === resolveSeqRef.current) {
+                        lastHydratedRef.current = null
+                        setRole('public')
+                        persistRole('public')
                         setState({
                             ...SIGNED_OUT_STATE,
                             sessionError: toSessionErrorMessage(err),

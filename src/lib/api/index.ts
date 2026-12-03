@@ -766,11 +766,16 @@ export function deleteInvitationImage(id: string): Promise<void> {
 
 /** GET /rest/v1/checkin_assignments — list check-in staff assignments. */
 export function listCheckInAssignments(
-    eventId?: string,
+    eventIdOrQuery?:
+        | string
+        | operations['listCheckInAssignments']['parameters']['query'],
 ): Promise<ListOk<operations['listCheckInAssignments']>> {
+    const query =
+        typeof eventIdOrQuery === 'string'
+            ? { event_id: `eq.${eventIdOrQuery}` }
+            : eventIdOrQuery;
     return request('GET', '/rest/v1/checkin_assignments', {
-        // Staff callers omit eventId: RLS scopes rows to the caller's auth_user_id.
-        query: eventId ? { event_id: `eq.${eventId}` } : undefined,
+        query,
     });
 }
 
@@ -829,10 +834,12 @@ export function listAuditLogEntries(
 }
 
 /** GET /rest/v1/organizer_profiles — read own organizer profile. */
-export function getOrganizerProfile(): Promise<
+export function getOrganizerProfile(
+    query?: operations['adminListOrganizers']['parameters']['query'],
+): Promise<
     ListOk<operations['adminListOrganizers']>
 > {
-    return request('GET', '/rest/v1/organizer_profiles');
+    return request('GET', '/rest/v1/organizer_profiles', { query });
 }
 
 /** PATCH /rest/v1/organizer_profiles?id=eq.{id} — update own profile (organizer). */
@@ -894,10 +901,12 @@ export function promoteWaitlist(
 // ─── Admin operations ─────────────────────────────────────────────────────────
 
 /** GET /rest/v1/admin_profiles — read own admin profile. */
-export function getAdminProfile(): Promise<
+export function getAdminProfile(
+    query?: operations['getAdminProfile']['parameters']['query'],
+): Promise<
     ListOk<operations['getAdminProfile']>
 > {
-    return request('GET', '/rest/v1/admin_profiles', { role: 'admin' });
+    return request('GET', '/rest/v1/admin_profiles', { role: 'admin', query });
 }
 
 /**

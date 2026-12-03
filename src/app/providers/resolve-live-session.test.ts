@@ -77,6 +77,10 @@ describe('resolveLiveSession', () => {
         })
 
         const resolved = await resolveLiveSession(makeUser({ id: 'u-1' }), null, api)
+        expect(api.getAdminProfile).toHaveBeenCalledWith({ id: 'eq.u-1' })
+        expect(api.getOrganizerProfile).toHaveBeenCalledWith({ id: 'eq.u-1' })
+        expect(api.listCheckInAssignments).toHaveBeenCalledWith({ auth_user_id: 'eq.u-1' })
+        expect(api.listGuests).toHaveBeenCalledWith({ auth_user_id: 'eq.u-1' })
         expect(resolved.role).toBe('admin')
         expect(resolved.availableRoles).toEqual(['admin', 'guest'])
         expect(resolved.profile).toEqual({
@@ -162,6 +166,21 @@ describe('resolveLiveSession', () => {
         )
         expect(resolved.role).toBe('guest')
         expect(resolved.availableRoles).toEqual(['guest'])
+    })
+
+    it('falls back to email local part when profile and metadata names are missing or blank', async () => {
+        const api = makeMockApi({})
+        const resolved = await resolveLiveSession(
+            makeUser({
+                id: 'u-5',
+                email: 'fallback.guest@example.com',
+                user_metadata: {},
+            }),
+            null,
+            api,
+        )
+        expect(resolved.profile.name).toBe('fallback.guest')
+        expect(resolved.profile.initials).toBe('FA')
     })
 
     it('fails closed (throws) when any identity lookup fails instead of downgrading to guest', async () => {
