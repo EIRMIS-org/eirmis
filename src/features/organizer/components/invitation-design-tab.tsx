@@ -126,6 +126,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   );
   const [galleryFileError, setGalleryFileError] = useState<string | null>(null);
   const [galleryInputKey, setGalleryInputKey] = useState(0);
+  const gallerySelectionVersionRef = useRef(0);
 
   const [isAddImageOpen, setIsAddImageOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<InvitationImageRow | null>(
@@ -165,6 +166,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   });
 
   const resetGalleryFileSelection = () => {
+    gallerySelectionVersionRef.current += 1;
     setSelectedGalleryFile(null);
     setGalleryFileError(null);
     setGalleryInputKey((prev) => prev + 1);
@@ -201,6 +203,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
       });
       resetGalleryFileSelection();
     } else {
+      gallerySelectionVersionRef.current += 1;
       setSelectedGalleryFile(null);
     }
   };
@@ -244,12 +247,17 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   };
 
   const handleAddImageSubmit = async (values: ImageUploadMetaOutput) => {
-    if (!selectedGalleryFile) {
+    const fileToUpload = selectedGalleryFile;
+    if (!fileToUpload) {
       setGalleryFileError("Please select an image file.");
       return;
     }
+    const submissionVersion = gallerySelectionVersionRef.current;
     const validationError =
-      await validateInvitationDesignImageContent(selectedGalleryFile);
+      await validateInvitationDesignImageContent(fileToUpload);
+    if (gallerySelectionVersionRef.current !== submissionVersion) {
+      return;
+    }
     if (validationError) {
       setGalleryFileError(validationError);
       return;
@@ -258,7 +266,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
     uploadGalleryImage.mutate(
       {
         event_id: eventId,
-        file: selectedGalleryFile,
+        file: fileToUpload,
         sort_order: values.sort_order,
         caption: values.caption || null,
       },
@@ -647,7 +655,9 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
           <form
             noValidate
             className="space-y-4"
-            onSubmit={addImageForm.handleSubmit(handleAddImageSubmit)}
+            onSubmit={(event) => {
+              void addImageForm.handleSubmit(handleAddImageSubmit)(event);
+            }}
           >
             <div className="space-y-1.5">
               <Label htmlFor="add-image-file">Image file</Label>
@@ -662,6 +672,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
                 }
                 onChange={(event) => {
                   const file = event.target.files?.[0] ?? null;
+                  gallerySelectionVersionRef.current += 1;
                   setSelectedGalleryFile(file);
                   setGalleryFileError(
                     file ? validateInvitationDesignImageFile(file) : null,
@@ -704,7 +715,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsAddImageOpen(false)}
+                onClick={() => handleAddImageOpenChange(false)}
               >
                 Cancel
               </Button>
