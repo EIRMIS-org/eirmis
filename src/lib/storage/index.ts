@@ -13,5 +13,6 @@ export {
     loadInvitationHtmlDocument,
     normalizeStoragePath,
     uploadInvitationDesignImage,
+    validateInvitationDesignImageContent,
     validateInvitationDesignImageFile,
 } from './invitation-storage'

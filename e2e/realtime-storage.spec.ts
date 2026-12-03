@@ -321,15 +321,28 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
                 new RegExp(`^${SEEDED_EVENT_1_ID}/.*e2e-gallery-upload\\.png$`),
             )
         } finally {
+            const { data: rowsToClean } = await service
+                .from('invitation_images')
+                .select('storage_path')
+                .eq('event_id', SEEDED_EVENT_1_ID)
+                .eq('caption', caption)
+            const pathsToRemove = Array.from(
+                new Set(
+                    [
+                        uploadedStoragePath,
+                        ...(rowsToClean?.map((row) => row.storage_path) ?? []),
+                    ].filter((path): path is string => Boolean(path)),
+                ),
+            )
             await service
                 .from('invitation_images')
                 .delete()
                 .eq('event_id', SEEDED_EVENT_1_ID)
                 .eq('caption', caption)
-            if (uploadedStoragePath) {
+            if (pathsToRemove.length > 0) {
                 await service.storage
                     .from('invitation-designs')
-                    .remove([uploadedStoragePath])
+                    .remove(pathsToRemove)
             }
         }
     })

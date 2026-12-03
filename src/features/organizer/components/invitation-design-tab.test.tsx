@@ -12,6 +12,9 @@ import { server } from "@/mocks/server";
 import { InvitationDesignTab } from "./invitation-design-tab";
 
 const EVENT_ID = "55555555-5555-5555-5555-555555555555";
+const PNG_HEADER = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 function renderDesignTab() {
   const queryClient = new QueryClient({
@@ -152,7 +155,7 @@ describe("InvitationDesignTab", () => {
     await user.click(screen.getByRole("button", { name: /^add image$/i }));
 
     const fileInput = screen.getByLabelText(/image file/i);
-    const validFile = new File(["fake-png-bytes"], "stage-lights.png", {
+    const validFile = new File([PNG_HEADER], "stage-lights.png", {
       type: "image/png",
     });
     await user.upload(fileInput, validFile);
@@ -185,6 +188,26 @@ describe("InvitationDesignTab", () => {
 
     expect(
       screen.getByText(/only jpeg, png, and webp images are supported/i),
+    ).toBeInTheDocument();
+  });
+
+  it("rejects a spoofed text file renamed with a PNG extension before uploading", async () => {
+    setRole("organizer");
+    const user = userEvent.setup();
+    renderDesignTab();
+
+    await screen.findByText("Welcome to the Annual Gala");
+
+    await user.click(screen.getByRole("button", { name: /^add image$/i }));
+
+    const fileInput = screen.getByLabelText(/image file/i);
+    const spoofedFile = new File(["not actually a png"], "hero.png", {
+      type: "image/png",
+    });
+    await user.upload(fileInput, spoofedFile);
+
+    expect(
+      await screen.findByText(/valid jpeg, png, or webp image/i),
     ).toBeInTheDocument();
   });
 });

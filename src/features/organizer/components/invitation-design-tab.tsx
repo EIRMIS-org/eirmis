@@ -64,6 +64,7 @@ import {
 import {
   getInvitationDesignPublicUrl,
   INVITATION_DESIGN_ACCEPT,
+  validateInvitationDesignImageContent,
   validateInvitationDesignImageFile,
 } from "@/lib/storage";
 
@@ -125,6 +126,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   );
   const [galleryFileError, setGalleryFileError] = useState<string | null>(null);
   const [galleryInputKey, setGalleryInputKey] = useState(0);
+  const galleryValidationRequestIdRef = useRef(0);
 
   const [isAddImageOpen, setIsAddImageOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<InvitationImageRow | null>(
@@ -163,6 +165,13 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
     },
   });
 
+  const resetGalleryFileSelection = () => {
+    galleryValidationRequestIdRef.current += 1;
+    setSelectedGalleryFile(null);
+    setGalleryFileError(null);
+    setGalleryInputKey((prev) => prev + 1);
+  };
+
   const handleAddImageOpenChange = (open: boolean) => {
     setIsAddImageOpen(open);
     if (open) {
@@ -170,9 +179,9 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
         sort_order: images.length + 1,
         caption: "",
       });
-      setSelectedGalleryFile(null);
-      setGalleryFileError(null);
-      setGalleryInputKey((prev) => prev + 1);
+      resetGalleryFileSelection();
+    } else {
+      galleryValidationRequestIdRef.current += 1;
     }
   };
 
@@ -214,14 +223,13 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
     );
   };
 
-  const handleAddImageSubmit = (values: ImageUploadMetaOutput) => {
+  const handleAddImageSubmit = async (values: ImageUploadMetaOutput) => {
     if (!selectedGalleryFile) {
       setGalleryFileError("Please select an image file.");
       return;
     }
-    const validationError = validateInvitationDesignImageFile(
-      selectedGalleryFile,
-    );
+    const validationError =
+      await validateInvitationDesignImageContent(selectedGalleryFile);
     if (validationError) {
       setGalleryFileError(validationError);
       return;
@@ -236,9 +244,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
       },
       {
         onSuccess: () => {
-          setSelectedGalleryFile(null);
-          setGalleryFileError(null);
-          setGalleryInputKey((prev) => prev + 1);
+          resetGalleryFileSelection();
           setIsAddImageOpen(false);
         },
       },
@@ -636,9 +642,25 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
                 }
                 onChange={(event) => {
                   const file = event.target.files?.[0] ?? null;
+                  const requestId = ++galleryValidationRequestIdRef.current;
                   setSelectedGalleryFile(file);
-                  setGalleryFileError(
-                    file ? validateInvitationDesignImageFile(file) : null,
+                  if (!file) {
+                    setGalleryFileError(null);
+                    return;
+                  }
+                  const syncError = validateInvitationDesignImageFile(file);
+                  setGalleryFileError(syncError);
+                  if (syncError) {
+                    return;
+                  }
+                  void validateInvitationDesignImageContent(file).then(
+                    (contentError) => {
+                      if (
+                        galleryValidationRequestIdRef.current === requestId
+                      ) {
+                        setGalleryFileError(contentError);
+                      }
+                    },
                   );
                 }}
               />

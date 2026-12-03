@@ -10,8 +10,13 @@ import {
     loadInvitationHtmlDocument,
     normalizeStoragePath,
     uploadInvitationDesignImage,
+    validateInvitationDesignImageContent,
     validateInvitationDesignImageFile,
 } from './invitation-storage'
+
+const PNG_HEADER = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
+const JPEG_HEADER = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
+const WEBP_HEADER = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
 
 const mockGetPublicUrl = vi.fn()
 const mockCreateSignedUrl = vi.fn()
@@ -147,8 +152,32 @@ describe('invitation-storage helpers', () => {
         expect(validateInvitationDesignImageFile(oversized)).toMatch(/5 MB/i)
     })
 
+    it('validates gallery image file signatures against declared MIME types', async () => {
+        const validPng = new File([PNG_HEADER], 'hero.png', { type: 'image/png' })
+        const validJpeg = new File([JPEG_HEADER], 'hero.jpg', { type: 'image/jpeg' })
+        const validWebp = new File([WEBP_HEADER], 'hero.webp', { type: 'image/webp' })
+
+        await expect(validateInvitationDesignImageContent(validPng)).resolves.toBeNull()
+        await expect(validateInvitationDesignImageContent(validJpeg)).resolves.toBeNull()
+        await expect(validateInvitationDesignImageContent(validWebp)).resolves.toBeNull()
+
+        const spoofedPng = new File(['not a real image'], 'hero.png', {
+            type: 'image/png',
+        })
+        await expect(validateInvitationDesignImageContent(spoofedPng)).resolves.toMatch(
+            /valid JPEG, PNG, or WebP/i,
+        )
+
+        const mismatchedJpegAsPng = new File([JPEG_HEADER], 'renamed.png', {
+            type: 'image/png',
+        })
+        await expect(
+            validateInvitationDesignImageContent(mismatchedJpegAsPng),
+        ).resolves.toMatch(/does not match/i)
+    })
+
     it('uploads a validated gallery image under <event_id>/<uuid>-<filename>', async () => {
-        const file = new File(['img-bytes'], 'My Stage Photo!.png', {
+        const file = new File([PNG_HEADER], 'My Stage Photo!.png', {
             type: 'image/png',
         })
         mockUpload.mockImplementation(async (objectPath: string) => ({
@@ -175,9 +204,20 @@ describe('invitation-storage helpers', () => {
         )
     })
 
+    it('rejects a spoofed non-image file before uploading to Storage', async () => {
+        const spoofed = new File(['plain text pretending to be png'], 'hero.png', {
+            type: 'image/png',
+        })
+
+        await expect(
+            uploadInvitationDesignImage('55555555-5555-5555-5555-555555555555', spoofed),
+        ).rejects.toThrow(/valid JPEG, PNG, or WebP/i)
+        expect(mockUpload).not.toHaveBeenCalled()
+    })
+
     it('synthesizes a deterministic mock path on upload when in mock mode', async () => {
         mockIsMockMode.mockReturnValue(true)
-        const file = new File(['img'], 'banner.jpg', { type: 'image/jpeg' })
+        const file = new File([JPEG_HEADER], 'banner.jpg', { type: 'image/jpeg' })
 
         const path = await uploadInvitationDesignImage('event-42', file)
 

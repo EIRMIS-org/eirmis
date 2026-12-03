@@ -903,9 +903,11 @@ describe('Guest Portal (Task 08)', () => {
   })
 
   it('omits the HTML Invitation Design iframe when validation is not passed', async () => {
+    let designsRequestCount = 0
     server.use(
-      http.get('*/rest/v1/invitation_designs', () =>
-        HttpResponse.json([
+      http.get('*/rest/v1/invitation_designs', () => {
+        designsRequestCount += 1
+        return HttpResponse.json([
           {
             id: '11111111-1111-1111-1111-111111111111',
             event_id: BASE_INVITATION.event_id,
@@ -917,11 +919,11 @@ describe('Guest Portal (Task 08)', () => {
             created_at: '2026-10-01T00:00:00Z',
             updated_at: '2026-10-01T00:00:00Z',
           },
-        ]),
-      ),
+        ])
+      }),
     )
 
-    renderWithProviders(
+    const { queryClient } = renderWithProviders(
       <Routes>
         <Route
           path="/guest/invitations/:invitationId"
@@ -932,6 +934,17 @@ describe('Guest Portal (Task 08)', () => {
     )
 
     expect(await screen.findByText(/Your RSVP/i)).toBeInTheDocument()
+    await waitFor(() => {
+      expect(designsRequestCount).toBeGreaterThan(0)
+      expect(
+        queryClient.getQueryState(
+          qk.getInvitationDesign(BASE_INVITATION.event_id),
+        )?.status,
+      ).toBe('success')
+    })
+    expect(
+      screen.queryByRole('region', { name: /HTML Invitation Design/i }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByTitle(/HTML Invitation Design/i),
     ).not.toBeInTheDocument()
