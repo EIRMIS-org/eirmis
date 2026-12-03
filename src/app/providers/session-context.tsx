@@ -413,7 +413,15 @@ function SupabaseSessionProvider({ children }: { children: ReactNode }) {
         setState(SIGNED_OUT_STATE)
         if (hasSupabaseConfig()) {
             const client = getSupabaseClient()
-            await client.auth.signOut()
+            try {
+                const { error } = await client.auth.signOut()
+                if (error) {
+                    // Global sign-out failed; remove the local session without relying on network.
+                    await client.auth.signOut({ scope: 'local' })
+                }
+            } catch {
+                await client.auth.signOut({ scope: 'local' })
+            }
         }
     }, [])
 

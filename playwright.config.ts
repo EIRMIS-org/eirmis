@@ -181,7 +181,10 @@ export default defineConfig({
                   command:
                       'npm run build && npm run preview -- --host 127.0.0.1 --port 3000 --strictPort',
                   url: baseURL,
-                  reuseExistingServer: !process.env.CI,
+                  // Disabled by default so local runs never silently reuse a preview built
+                  // against a different Supabase backend; opt in explicitly via PLAYWRIGHT_REUSE_SERVER=true.
+                  reuseExistingServer:
+                      !process.env.CI && process.env.PLAYWRIGHT_REUSE_SERVER === 'true',
                   timeout: 120_000,
                   env: webServerEnv,
               },

@@ -436,7 +436,7 @@ test('organizer end-to-end journey: publish, invite, approve, dispatch QR, check
             )
         })
 
-        await test.step('5. Dispatch QR bundle and verify rendered QR artifact for Guest A', async () => {
+        await test.step('5. Dispatch QR bundle and verify pass label and issued QR token for Guest A', async () => {
             await organizerPage
                 .getByRole('tab', { name: 'QR dispatch' })
                 .click()
@@ -504,7 +504,7 @@ test('organizer end-to-end journey: publish, invite, approve, dispatch QR, check
                 expect(failedLog?.status).toBe('failed')
             }
 
-            // Verify Guest A's Digital Entry Pass artifact matches the approved attendee and issued QR token
+            // Verify Guest A's Digital Entry Pass label displays the approved attendee and issued QR token
             await guestPage.goto(`/guest/invitations/${invitationId}`)
             await expect(
                 guestPage.getByRole('heading', { name: 'Digital Entry Pass' }),

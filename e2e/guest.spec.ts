@@ -457,6 +457,10 @@ test('public registration exposes eligible events and persists valid registratio
             headers: { apikey: anonKey },
             data: { event_id: publicEventId, email: 'invalid-email', full_name: 'Invalid Guest' },
         })
+        if (invalidResponse.status() === 500) {
+            const body = await invalidResponse.json() as { error?: string }
+            test.skip(body.error === 'Registration service is not configured.', 'Local register-public email settings are unavailable.')
+        }
         expect(invalidResponse.status()).toBe(400)
 
         const email = `e2e-public-${tag}@example.com`

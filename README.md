@@ -183,14 +183,26 @@ Configure Supabase Auth locally to match production: Google provider with no dom
 
 ### Running E2E tests locally
 
-Prerequisites: Node.js 22.13+, Docker, and the Supabase CLI. Start and seed only
-the local Supabase stack, then run Playwright. The Playwright config reads
-missing keys from the local CLI in memory; no `.env` or other key file is
-created, and any key variables already set by CI take priority:
+Prerequisites: Node.js 22.13+, Docker, and the Supabase CLI. Before starting
+local Supabase, provision local Edge Function settings in
+`supabase/functions/.env` (matching CI's synthetic values for
+`QR_SIGNING_SECRET`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL`), export
+`QR_SIGNING_SECRET` for the check-in staff spec, install Chromium for
+Playwright, and then run the suite. The Playwright config reads remaining
+Supabase URL/anon keys from the local CLI in memory, and any variables already
+set by CI take priority:
 
 ```powershell
+@"
+QR_SIGNING_SECRET=e2e-local-qr-signing-secret
+RESEND_API_KEY=e2e-placeholder-key
+RESEND_FROM_EMAIL=EIRMIS <noreply@eirmis.local>
+"@ | Set-Content -Path supabase/functions/.env
+$env:QR_SIGNING_SECRET = "e2e-local-qr-signing-secret"
+
 supabase start
 supabase db reset
+npx playwright install --with-deps chromium
 npm run test:e2e
 ```
 

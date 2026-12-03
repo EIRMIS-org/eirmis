@@ -241,4 +241,43 @@ describe('SupabaseSessionProvider', () => {
             expect(screen.getByTestId('role')).toHaveTextContent('public')
         })
     })
+
+    it('falls back to local signOut when global signOut returns an error', async () => {
+        const user = userEvent.setup()
+        const { signOut } = setupMockSupabase(makeSupabaseSession('jwt-active'))
+        signOut
+            .mockResolvedValueOnce({ error: { message: 'Network error' } } as never)
+            .mockResolvedValueOnce({ error: null } as never)
+
+        vi.spyOn(resolveModule, 'resolveLiveSession').mockResolvedValue({
+            role: 'organizer',
+            availableRoles: ['organizer'],
+            profile: {
+                name: 'Maria Santos',
+                email: 'organizer@example.com',
+                initials: 'MS',
+            },
+            organizerStatus: 'active',
+            userId: 'u-org-1',
+        })
+
+        render(
+            <SessionProvider>
+                <LiveSessionHarness />
+            </SessionProvider>,
+        )
+
+        await waitFor(() => {
+            expect(screen.getByTestId('role')).toHaveTextContent('organizer')
+        })
+
+        await user.click(screen.getByRole('button', { name: /sign out/i }))
+
+        await waitFor(() => {
+            expect(signOut).toHaveBeenCalledTimes(2)
+        })
+        expect(signOut).toHaveBeenNthCalledWith(1)
+        expect(signOut).toHaveBeenNthCalledWith(2, { scope: 'local' })
+        expect(screen.getByTestId('role')).toHaveTextContent('public')
+    })
 })
