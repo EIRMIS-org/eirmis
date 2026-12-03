@@ -47,7 +47,9 @@ export async function dbDelete(
         headers: { apikey: key, Authorization: `Bearer ${key}` },
     })
     if (!response.ok) {
-        throw new Error(`DB cleanup of ${table} failed with HTTP ${response.status}.`)
+        throw new Error(
+            `DB cleanup of ${table} failed with HTTP ${response.status}: ${await response.text()}`,
+        )
     }
 }
 /** Service-role insert; returns the created row. For fixtures only. */
@@ -75,7 +77,11 @@ export async function dbInsert<T = Record<string, unknown>>(
     return rows[0]
 }
 
-/** Deletes one test event and everything hanging off it, children first. */
+/**
+ * Deletes one test event and everything hanging off it, children first.
+ * A failing delete is reported with its real reason but does not stop the
+ * remaining deletes, so one stuck table never leaves the rest behind.
+ */
 export async function cleanupEventBySlug(slug: string): Promise<void> {
     const [event] = await dbSelect<{ id: string }>('events', {
         slug: `eq.${slug}`,
@@ -83,17 +89,64 @@ export async function cleanupEventBySlug(slug: string): Promise<void> {
     })
     if (!event) return
 
+    const failures: string[] = []
+    const attempt = async (run: () => Promise<void>) => {
+        try {
+            await run()
+        } catch (error) {
+            failures.push(error instanceof Error ? error.message : String(error))
+        }
+    }
+
     const invitations = await dbSelect<{ id: string }>('invitations', {
         event_id: `eq.${event.id}`,
         select: 'id',
     })
+    const invitationFilter = `in.(${invitations.map((i) => i.id).join(',')})`
+
+    let attendeeIds: string[] = []
+    let requestIds: string[] = []
     if (invitations.length > 0) {
-        const ids = `in.(${invitations.map((i) => i.id).join(',')})`
-        await dbDelete('headcount_increase_requests', { invitation_id: ids })
-        await dbDelete('attendees', { invitation_id: ids })
+        attendeeIds = (
+            await dbSelect<{ id: string }>('attendees', {
+                invitation_id: invitationFilter,
+                select: 'id',
+            })
+        ).map((a) => a.id)
+        requestIds = (
+            await dbSelect<{ id: string }>('headcount_increase_requests', {
+                invitation_id: invitationFilter,
+                select: 'id',
+            })
+        ).map((r) => r.id)
     }
-    await dbDelete('email_logs', { event_id: `eq.${event.id}` })
-    await dbDelete('checkin_assignments', { event_id: `eq.${event.id}` })
-    await dbDelete('invitations', { event_id: `eq.${event.id}` })
-    await dbDelete('events', { id: `eq.${event.id}` })
+
+    // Audit rows first, the same order the other E2E specs use
+    const entityIds = [event.id, ...attendeeIds, ...requestIds]
+    await attempt(() =>
+        dbDelete('audit_log_entries', {
+            entity_id: `in.(${entityIds.join(',')})`,
+        }),
+    )
+
+    // Attendees are not deleted directly: the database refuses to delete an
+    // accepted invitation's primary attendee on its own. They are removed
+    // together with their invitation below.
+    if (invitations.length > 0) {
+        await attempt(() =>
+            dbDelete('headcount_increase_requests', {
+                invitation_id: invitationFilter,
+            }),
+        )
+    }
+    await attempt(() => dbDelete('email_logs', { event_id: `eq.${event.id}` }))
+    await attempt(() =>
+        dbDelete('checkin_assignments', { event_id: `eq.${event.id}` }),
+    )
+    await attempt(() => dbDelete('invitations', { event_id: `eq.${event.id}` }))
+    await attempt(() => dbDelete('events', { id: `eq.${event.id}` }))
+
+    for (const failure of failures) {
+        console.warn(`[e2e cleanup] ${failure}`)
+    }
 }
