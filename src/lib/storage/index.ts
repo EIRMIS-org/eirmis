@@ -1,9 +1,17 @@
 export {
+    buildInvitationDesignObjectPath,
     createInvitationHtmlSignedUrl,
     DEFAULT_INVITATION_DESIGNS_BUCKET,
     DEFAULT_SIGNED_URL_TTL_SECONDS,
+    deleteInvitationDesignImage,
     getInvitationDesignPublicUrl,
     getInvitationDesignsBucket,
+    INVITATION_DESIGN_ACCEPT,
+    INVITATION_DESIGN_ALLOWED_MIME_TYPES,
+    INVITATION_DESIGN_MAX_BYTES,
     INVITATION_HTML_BUCKET,
+    loadInvitationHtmlDocument,
     normalizeStoragePath,
+    uploadInvitationDesignImage,
+    validateInvitationDesignImageFile,
 } from './invitation-storage'

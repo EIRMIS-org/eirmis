@@ -41,8 +41,25 @@ describe("InvitationDesignTab", () => {
     server.close();
   });
 
-  it("renders loading skeletons then current design and gallery images", async () => {
+  it("renders loading skeletons then current design, HTML preview, and gallery images", async () => {
     setRole("organizer");
+    server.use(
+      http.get("*/rest/v1/invitation_designs", () =>
+        HttpResponse.json([
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            event_id: EVENT_ID,
+            design_type: "html",
+            html_storage_path: `designs/${EVENT_ID}/invitation.html`,
+            validation_status: "passed",
+            validation_notes: null,
+            scan_id: "scan-passed",
+            created_at: "2026-10-01T00:00:00Z",
+            updated_at: "2026-10-01T00:00:00Z",
+          },
+        ]),
+      ),
+    );
     renderDesignTab();
 
     expect(
@@ -56,6 +73,44 @@ describe("InvitationDesignTab", () => {
     expect(
       await screen.findByText("Welcome to the Annual Gala"),
     ).toBeInTheDocument();
+
+    const iframe = await screen.findByTitle("HTML Invitation Design preview");
+    expect(iframe.tagName).toBe("IFRAME");
+    expect(iframe).toHaveAttribute("sandbox", "");
+    expect(iframe).toHaveAttribute("referrerpolicy", "no-referrer");
+  });
+
+  it("hides the HTML preview when validation status is pending", async () => {
+    setRole("organizer");
+    server.use(
+      http.get("*/rest/v1/invitation_designs", () =>
+        HttpResponse.json([
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            event_id: EVENT_ID,
+            design_type: "html",
+            html_storage_path: `${EVENT_ID}/pending.html`,
+            validation_status: "pending",
+            validation_notes: null,
+            scan_id: "scan-1",
+            created_at: "2026-10-01T00:00:00Z",
+            updated_at: "2026-10-01T00:00:00Z",
+          },
+        ]),
+      ),
+    );
+
+    renderDesignTab();
+
+    expect(
+      await screen.findByText(`${EVENT_ID}/pending.html`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/preview becomes available once structural validation/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTitle("HTML Invitation Design preview"),
+    ).not.toBeInTheDocument();
   });
 
   it("renders error state with retry and empty state", async () => {
@@ -87,7 +142,7 @@ describe("InvitationDesignTab", () => {
     ).toBeInTheDocument();
   });
 
-  it("adds a gallery image and renders it in the table", async () => {
+  it("uploads a gallery image via file picker and renders it in the table", async () => {
     setRole("organizer");
     const user = userEvent.setup();
     renderDesignTab();
@@ -96,10 +151,11 @@ describe("InvitationDesignTab", () => {
 
     await user.click(screen.getByRole("button", { name: /^add image$/i }));
 
-    await user.type(
-      screen.getByLabelText(/storage path/i),
-      `designs/${EVENT_ID}/gallery/003.jpg`,
-    );
+    const fileInput = screen.getByLabelText(/image file/i);
+    const validFile = new File(["fake-png-bytes"], "stage-lights.png", {
+      type: "image/png",
+    });
+    await user.upload(fileInput, validFile);
     await user.type(screen.getByLabelText(/caption/i), "Stage lighting");
 
     const dialogSubmit = screen
@@ -110,5 +166,25 @@ describe("InvitationDesignTab", () => {
     await waitFor(() => {
       expect(screen.getByText("Stage lighting")).toBeInTheDocument();
     });
+  });
+
+  it("validates gallery image file type before uploading", async () => {
+    setRole("organizer");
+    const user = userEvent.setup({ applyAccept: false });
+    renderDesignTab();
+
+    await screen.findByText("Welcome to the Annual Gala");
+
+    await user.click(screen.getByRole("button", { name: /^add image$/i }));
+
+    const fileInput = screen.getByLabelText(/image file/i);
+    const badFile = new File(["not-an-image"], "malicious.svg", {
+      type: "image/svg+xml",
+    });
+    await user.upload(fileInput, badFile);
+
+    expect(
+      screen.getByText(/only jpeg, png, and webp images are supported/i),
+    ).toBeInTheDocument();
   });
 });

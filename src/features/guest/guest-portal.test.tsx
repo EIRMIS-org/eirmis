@@ -865,4 +865,75 @@ describe('Guest Portal (Task 08)', () => {
 
     expect(submitButton).toBeEnabled()
   })
+
+  it('renders a passed HTML Invitation Design in a sandboxed iframe on InvitationDetailPage', async () => {
+    server.use(
+      http.get('*/rest/v1/invitation_designs', () =>
+        HttpResponse.json([
+          {
+            id: '11111111-1111-1111-1111-111111111111',
+            event_id: BASE_INVITATION.event_id,
+            design_type: 'html',
+            html_storage_path: `${BASE_INVITATION.event_id}/passed.html`,
+            validation_status: 'passed',
+            validation_notes: null,
+            scan_id: 'scan-passed',
+            created_at: '2026-10-01T00:00:00Z',
+            updated_at: '2026-10-01T00:00:00Z',
+          },
+        ]),
+      ),
+    )
+
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/guest/invitations/:invitationId"
+          element={<InvitationDetailPage />}
+        />
+      </Routes>,
+      [`/guest/invitations/${BASE_INVITATION.id}`],
+    )
+
+    const iframe = await screen.findByTitle(/HTML Invitation Design/i)
+    expect(iframe.tagName).toBe('IFRAME')
+    expect(iframe).toHaveAttribute('sandbox', '')
+    expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer')
+    expect(iframe.getAttribute('srcdoc')).toContain('Mock HTML Invitation Design preview')
+  })
+
+  it('omits the HTML Invitation Design iframe when validation is not passed', async () => {
+    server.use(
+      http.get('*/rest/v1/invitation_designs', () =>
+        HttpResponse.json([
+          {
+            id: '11111111-1111-1111-1111-111111111111',
+            event_id: BASE_INVITATION.event_id,
+            design_type: 'html',
+            html_storage_path: `${BASE_INVITATION.event_id}/pending.html`,
+            validation_status: 'pending',
+            validation_notes: null,
+            scan_id: 'scan-1',
+            created_at: '2026-10-01T00:00:00Z',
+            updated_at: '2026-10-01T00:00:00Z',
+          },
+        ]),
+      ),
+    )
+
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/guest/invitations/:invitationId"
+          element={<InvitationDetailPage />}
+        />
+      </Routes>,
+      [`/guest/invitations/${BASE_INVITATION.id}`],
+    )
+
+    expect(await screen.findByText(/Your RSVP/i)).toBeInTheDocument()
+    expect(
+      screen.queryByTitle(/HTML Invitation Design/i),
+    ).not.toBeInTheDocument()
+  })
 })

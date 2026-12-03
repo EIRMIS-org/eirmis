@@ -6,10 +6,11 @@ import { useMyInvitations } from '@/features/guest/hooks/use-my-invitations'
 import { RosterEditor } from '@/features/guest/components/roster-editor'
 import { RsvpSection } from '@/features/guest/components/rsvp-section'
 import { WalletPassView } from '@/features/guest/components/wallet-pass-view'
+import { HtmlInvitationViewer } from '@/components/eirmis/html-invitation-viewer'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Card, CardContent } from '@/components/ui/card'
-import { listEvents } from '@/lib/api'
+import { listEvents, listInvitationDesigns } from '@/lib/api'
 import { qk } from '@/lib/api/query-keys'
 
 function useCurrentTime() {
@@ -37,6 +38,18 @@ export function InvitationDetailPage() {
     enabled: Boolean(invitation),
   })
   const event = events.data?.find((item) => item.id === invitation?.event_id)
+  const designs = useQuery({
+    queryKey: qk.getInvitationDesign(invitation?.event_id ?? ''),
+    queryFn: () => listInvitationDesigns(invitation!.event_id),
+    enabled: Boolean(invitation?.event_id),
+  })
+  const invitationDesign = designs.data?.[0] ?? null
+  const passedHtmlPath =
+    invitationDesign?.design_type === 'html' &&
+    invitationDesign.validation_status === 'passed' &&
+    invitationDesign.html_storage_path
+      ? invitationDesign.html_storage_path
+      : null
   const formattedDeadline =
     event?.rsvp_deadline &&
     new Intl.DateTimeFormat('en-PH', {
@@ -132,6 +145,16 @@ export function InvitationDetailPage() {
           </div>
         </CardContent>
       </Card>
+
+      {passedHtmlPath && (
+        <section aria-label="HTML Invitation Design" className="space-y-2">
+          <HtmlInvitationViewer
+            storagePath={passedHtmlPath}
+            title={`${event?.title ?? 'Event'} HTML Invitation Design`}
+            heightClassName="h-[420px]"
+          />
+        </section>
+      )}
 
       <h2 className="text-xl font-semibold">Your RSVP</h2>
 
