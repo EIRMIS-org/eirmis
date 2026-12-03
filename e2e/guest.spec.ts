@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
     createStorageStateForCredentials,
     formatOtpErrorDetails,
+    getSupabaseConfig,
     SEEDED_USERS,
 } from './helpers/auth.js'
 import { createServiceClient } from './helpers/db.js'
