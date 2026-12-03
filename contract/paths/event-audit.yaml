@@ -1,0 +1,67 @@
+/rest/v1/rpc/list_event_audit_entries:
+  post:
+    operationId: listEventAuditEntries
+    summary: Read one authorized event audit page
+    description: >
+      Requires events.organizer_id to match the authenticated caller. Unknown and
+      unauthorized events both return 403. Filters by durable event_id before
+      pagination, ordered by created_at DESC, id DESC. The exclusive cursor is
+      the last returned row; supply both cursor fields or neither. Newer inserts
+      do not shift subsequent pages. Refresh starts a new first-page traversal.
+      Unattributable legacy and non-event records are excluded. Invalid UUIDs,
+      timestamps, missing event IDs, and invalid pagination return 400.
+    tags: [Organizer — Audit]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [p_event_id]
+            properties:
+              p_event_id:
+                type: string
+                format: uuid
+              p_limit:
+                type: integer
+                minimum: 1
+                maximum: 100
+                default: 50
+              p_before_created_at:
+                type: [string, 'null']
+                format: date-time
+              p_before_id:
+                type: [string, 'null']
+                format: uuid
+    responses:
+      '200':
+        description: Authorized audit page, with null cursor at the end.
+        content:
+          application/json:
+            example:
+              entries: []
+              next_cursor: null
+            schema:
+              type: object
+              required: [entries, next_cursor]
+              properties:
+                entries:
+                  type: array
+                  items:
+                    $ref: '../components/schemas/AuditLogEntry.yaml#/AuditLogEntry'
+                next_cursor:
+                  type: [object, 'null']
+                  required: [created_at, id]
+                  properties:
+                    created_at:
+                      type: string
+                      format: date-time
+                    id:
+                      type: string
+                      format: uuid
+      '400':
+        $ref: '../components/responses.yaml#/BadRequest'
+      '401':
+        $ref: '../components/responses.yaml#/Unauthorized'
+      '403':
+        $ref: '../components/responses.yaml#/Forbidden'

@@ -1,4 +1,4 @@
-﻿import { toast } from 'sonner'
+import { toast } from 'sonner'
 import type { ScanCheckInResponse } from '@/lib/api'
 
 export function notifyScanOutcome(

@@ -146,6 +146,10 @@ function renderWithProviders(
 }
 
 beforeAll(() => {
+  // Pin Date before the Annual Gala 2026 rsvp_deadline (2026-12-01) so tests remain
+  // deterministic regardless of wall-clock date while keeping real async timers intact.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-15T12:00:00+08:00'))
   server.listen()
 })
 
@@ -157,6 +161,7 @@ afterEach(() => {
 })
 
 afterAll(() => {
+  vi.useRealTimers()
   server.close()
 })
 

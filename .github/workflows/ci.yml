@@ -9,16 +9,24 @@
 #   • CI / contract-check
 #   • CI / contract-docs
 #   • CI / Database & integration tests
+#   • CI / E2E tests
 #
-# Secrets audit: NO secrets are referenced in this file.
+# Secrets audit: no service-role key is stored in workflow variables.
 #   • VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are public-by-construction
 #     (compiled into the client bundle). Stub values are used here so the
 #     build step can resolve imports without a real Supabase project.
-#   • SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY, VIRUSTOTAL_API_KEY are Edge
-#     Function secrets set via `supabase secrets set` — never workflow vars.
+#   • The E2E job uses throwaway keys from its local Supabase CLI stack and
+#     masks them in logs. Only the URL and anon key enter GITHUB_ENV; the local
+#     service-role key is not exported. Never add real keys here.
+#   • E2E uses synthetic Resend credentials only to satisfy Edge Function
+#     configuration checks; delivery failures are non-fatal for decision tests.
+#     No real email credential is stored or used in this workflow.
 # ────────────────────────────────────────────────────────────────────────────
 
 name: CI
+
+env:
+  SUPABASE_CLI_VERSION: "3.4.0"
 
 on:
   pull_request:
@@ -224,7 +232,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: ${{ env.SUPABASE_CLI_VERSION }}
 
       - name: Verify database test tooling
         run: |
@@ -233,29 +241,8 @@ jobs:
           pwsh --version
           docker --version
 
-      # `supabase start` can flake on GitHub-hosted runners when a stale
-      # container or docker-proxy from the runner image snapshot still holds
-      # the DB port (54322): "address already in use". Clean up any leftovers
-      # and retry a few times before giving up.
       - name: Start Supabase locally
-        run: |
-          set -e
-          for attempt in 1 2 3; do
-            echo "Attempt ${attempt}: starting Supabase stack..."
-            # Remove stale supabase containers and free the DB port.
-            docker ps -aq --filter "name=supabase" | xargs -r docker rm -f || true
-            sudo fuser -k 54322/tcp 2>/dev/null || true
-            sleep 2
-            if supabase start; then
-              echo "Supabase started successfully on attempt ${attempt}."
-              exit 0
-            fi
-            echo "::warning::supabase start failed on attempt ${attempt} — cleaning up and retrying..."
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          echo "::error::supabase start failed after 3 attempts (port 54322 conflict persisted)."
-          exit 1
+        run: bash .github/scripts/start-supabase.sh
 
       - name: Reset local database and apply migrations
         run: supabase db reset
@@ -322,3 +309,81 @@ jobs:
         with:
           name: redoc-api-docs
           path: contract/generated/docs/index.html
+
+  # ── Browser E2E tests ─────────────────────────────────────────────────────
+  e2e:
+    name: E2E tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Self-test Playwright artifact sanitizer
+        run: python3 e2e/scripts/sanitize-artifacts.py --self-test
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Configure local Edge Function secrets for E2E
+        shell: bash
+        run: |
+          QR_SECRET="e2e-local-qr-signing-secret-ci-only"
+          echo "::add-mask::$QR_SECRET"
+          printf 'QR_SIGNING_SECRET=%s\nRESEND_API_KEY=%s\nRESEND_FROM_EMAIL=%s\n' \
+            "$QR_SECRET" "e2e-placeholder-key" "EIRMIS <noreply@eirmis.local>" > supabase/functions/.env
+          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" >> "$GITHUB_ENV"
+
+      - name: Start local Supabase
+        run: bash .github/scripts/start-supabase.sh
+
+      - name: Reset local database and apply seed
+        run: supabase db reset
+
+      - name: Export local Supabase keys for tests
+        shell: bash
+        run: |
+          source <(supabase status -o env)
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
+          } >> "$GITHUB_ENV"
+          
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E tests
+        run: npm run test:e2e
+
+      - name: Sanitize Playwright artifacts
+        id: sanitize
+        if: always()
+        run: python3 e2e/scripts/sanitize-artifacts.py
+
+      - name: Upload sanitized E2E report and traces
+        if: failure() && steps.sanitize.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-and-traces
+          path: |
+            test-results/**/*.zip
+            test-results/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop local Supabase
+        if: always()
+        continue-on-error: true
+        run: supabase stop --no-backup

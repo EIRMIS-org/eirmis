@@ -13,9 +13,10 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { AppProviders } from './app/providers/app-providers'
+import { isMockMode } from './lib/supabase/env'
 
 async function enableMocking() {
-  if (!import.meta.env.DEV) return
+  if (!import.meta.env.DEV || !isMockMode()) return
   const { worker } = await import('./mocks/browser')
   // MSW 3 renamed `onUnhandledRequest` to `onUnhandledFrame`.
   // 'bypass' lets non-API requests (Vite assets, HMR) pass through untouched.

@@ -992,6 +992,12 @@
         schema:
           type: string
           example: eq.55555555-5555-5555-5555-555555555555
+      - name: auth_user_id
+        in: query
+        description: Filter assignments to a specific authenticated staff user (e.g. during session resolution).
+        schema:
+          type: string
+          example: eq.44444444-4444-4444-4444-444444444444
     responses:
       '200':
         description: List of check-in assignments.

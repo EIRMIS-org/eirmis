@@ -1,18 +1,15 @@
-﻿/**
-- src/features/checkin/components/scan-simulator.tsx
+/**
+ * Check-in staff scanner with manual token entry and development-only scan presets.
  *
-- Task 09 — Check-in Staff Portal
- *
-- Provides manual paste-token input + 4 one-click simulation buttons.
- *
-- User requirement:
-- 1. MUST hit actual API endpoints (`useScanCheckIn` calling POST /functions/v1/checkin/scan).
-- 2. References OpenAPI specification schemas (ScanCheckInRequest, ScanCheckInResponse, Error).
+ * Scans are submitted through `useScanCheckIn` to
+ * `POST /functions/v1/checkin/scan`.
  */
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { QrCodeIcon, SendIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { SessionContext } from '@/app/providers/use-session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
@@ -35,11 +32,14 @@ export function ScanSimulator({
 }: ScanSimulatorProps) {
     const [tokenInput, setTokenInput] = useState('')
     const scanMutation = useScanCheckIn()
+    const session = useContext(SessionContext)
+    const navigate = useNavigate()
 
     /**
-- Executes the actual scan check-in API endpoint:
-- POST /functions/v1/checkin/scan
-- Request body: { qr_token: string }
+     * Submits a QR token and dispatches the resulting scan state.
+     *
+     * @param tokenToScan Signed QR token to scan.
+     * @returns Resolves after the result is dispatched, including handled failures.
      */
     async function executeScan(tokenToScan: string) {
         if (!tokenToScan.trim()) return
@@ -66,7 +66,17 @@ export function ScanSimulator({
             }
         } catch (error) {
             if (error instanceof ApiError) {
-                if (error.status === 422) {
+                if (error.status === 401) {
+                    dispatch({ type: 'SCAN_RESET' })
+                    toast.error('Your session has expired. Please sign in again.')
+                    try {
+                        await session?.signOut()
+                    } catch {
+                        // Ignore sign-out errors when session is already expired.
+                    }
+                    navigate('/', { replace: true })
+                    return
+                } else if (error.status === 422) {
                     if (error.code === 'EVENT_MISMATCH') {
                         dispatch({
                             type: 'SCAN_FAILED_WRONG_EVENT',
@@ -91,8 +101,10 @@ export function ScanSimulator({
                 }
             } else {
                 dispatch({
-                    type: 'SCAN_FAILED_INVALID_TOKEN',
-                    message: (error as Error).message || 'Network error scanning QR token',
+                    type: 'SCAN_FAILED_NETWORK',
+                    message:
+                        (error as Error).message ||
+                        'Network error scanning QR token. Check your connection and try again.',
                 })
             }
         }
@@ -140,7 +152,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('signed-qr-token-sample')}
                             className="text-xs text-success border-success-border hover:bg-success-bg/30"
                         >
-1. Valid QR
+                            1. Valid QR
                         </Button>
                         <Button
                             type="button"
@@ -150,7 +162,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('simulate-duplicate')}
                             className="text-xs text-warning border-warning-border hover:bg-warning-bg/30"
                         >
-2. Duplicate
+                            2. Duplicate
                         </Button>
                         <Button
                             type="button"
@@ -160,7 +172,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('invalid.token')}
                             className="text-xs text-error border-error-border hover:bg-error-bg/30"
                         >
-3. Bad Token
+                            3. Bad Token
                         </Button>
                         <Button
                             type="button"
@@ -170,7 +182,7 @@ export function ScanSimulator({
                             onClick={() => executeScan('simulate-wrong-event')}
                             className="text-xs text-warning border-warning-border hover:bg-warning-bg/30"
                         >
-4. Wrong Event
+                            4. Wrong Event
                         </Button>
                     </div>
                 </div>

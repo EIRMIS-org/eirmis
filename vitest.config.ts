@@ -19,6 +19,13 @@ export default defineConfig({
           css: false,
           include: ['src/**/*.test.{ts,tsx}'],
           globals: false,
+          env: {
+            VITE_USE_MOCK: 'true',
+            VITE_API_URL: '',
+            VITE_SUPABASE_URL: '',
+            VITE_SUPABASE_PUBLISHABLE_KEY: '',
+            VITE_SUPABASE_ANON_KEY: '',
+          },
         },
       },
       {

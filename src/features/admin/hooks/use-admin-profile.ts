@@ -5,6 +5,6 @@ import { qk } from '@/lib/api/query-keys';
 export function useAdminProfile() {
     return useQuery({
         queryKey: qk.getAdminProfile(),
-        queryFn: getAdminProfile,
+        queryFn: () => getAdminProfile(),
     });
 }

@@ -22,6 +22,7 @@ import {
 import { useListAttendeesByInvitationIds } from "@/features/organizer/hooks/use-list-attendees";
 import { useListInvitations } from "@/features/organizer/hooks/use-list-invitations";
 import { eq } from "@/lib/api";
+import { useAttendanceRealtime } from "@/lib/realtime";
 
 /**
  * 30s live polling interval for organizer attendance dashboard queries,
@@ -35,6 +36,7 @@ export interface AttendanceTabProps {
 
 export function AttendanceTab({ eventId }: AttendanceTabProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const realtimeStatus = useAttendanceRealtime(eventId);
 
   const invitationsQuery = useListInvitations(
     { event_id: eq(eventId) },
@@ -152,6 +154,7 @@ export function AttendanceTab({ eventId }: AttendanceTabProps) {
             <CardContent>
               <dd
                 data-testid="attendance-checked-in-count"
+                data-realtime-status={realtimeStatus}
                 className="font-heading text-3xl font-bold tabular-nums text-primary"
               >
                 {checkedInCount}

@@ -288,6 +288,8 @@ paths:
     $ref: './paths/organizer.yaml#/~1rest~1v1~1email_logs'
   /rest/v1/audit_log_entries:
     $ref: './paths/organizer.yaml#/~1rest~1v1~1audit_log_entries'
+  /rest/v1/rpc/list_event_audit_entries:
+    $ref: './paths/event-audit.yaml#/~1rest~1v1~1rpc~1list_event_audit_entries'
   /rest/v1/organizer_profiles:
     $ref: './paths/admin.yaml#/~1rest~1v1~1organizer_profiles'
 

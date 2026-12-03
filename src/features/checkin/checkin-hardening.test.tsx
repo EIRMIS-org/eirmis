@@ -1367,13 +1367,62 @@ describe("check-in staff portal hardening", () => {
 
         await waitFor(() => {
           expect(
+            screen.getByText("Not Assigned to Event"),
+          ).toBeInTheDocument();
+          expect(
             screen.getByText(/staff is not assigned to this event\./i),
           ).toBeInTheDocument();
+          expect(
+            screen.getByText("Ask the organizer to assign you to this event."),
+          ).toBeInTheDocument();
         });
+        expect(
+          screen.queryByText(/override requires organizer approval/i),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: /manual override/i }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText("0 OK / 1 total")).toBeInTheDocument();
         expect(errorSpy).not.toHaveBeenCalled();
       } finally {
         errorSpy.mockRestore();
       }
+    });
+
+    it('renders actionable assignment guidance for "Not Assigned to Event" without override controls', () => {
+      renderWithProviders(
+        <ScanOutcomeDisplay
+          data={{
+            status: "unauthorized",
+            ticketCode: "unassigned-tok",
+          }}
+          onReset={vi.fn()}
+          onManualSearch={vi.fn()}
+        />,
+        "/staff",
+      );
+
+      const alertRegion = screen.getByRole("alert");
+      expect(alertRegion).toHaveAttribute("aria-live", "assertive");
+      expect(
+        within(alertRegion).getByRole("heading", {
+          name: "Not Assigned to Event",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(alertRegion).getByText("You're not assigned to this event."),
+      ).toBeInTheDocument();
+      expect(
+        within(alertRegion).getByText(
+          "Ask the organizer to assign you to this event.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/override requires organizer approval/i),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /override/i }),
+      ).not.toBeInTheDocument();
     });
 
     it("handles 200 accepted, 200 duplicate, 200 invalid token, 422 wrong event, 422 invalid QR, and 403 unauthorized in scanResultReducer", () => {
@@ -1429,6 +1478,97 @@ describe("check-in staff portal hardening", () => {
         message: "Not assigned to this event",
       });
       expect(unauthorized403.status).toBe("unauthorized");
+
+      const networkError = scanResultReducer(resolving, {
+        type: "SCAN_FAILED_NETWORK",
+        message: "Failed to fetch",
+      });
+      expect(networkError.status).toBe("network-error");
+    });
+
+    it("surfaces originalCheckInTime in ScanOutcomeDisplay even when server message omits it", () => {
+      renderWithProviders(
+        <ScanOutcomeDisplay
+          data={{
+            status: "already-checked-in",
+            attendeeName: "Maria Santos",
+            ticketCode: "tok-dup",
+            originalCheckInTime: "6:07:00 PM",
+            message: "This attendee was already checked in.",
+          }}
+          onReset={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText(/Duplicate Scan Detected/i)).toBeInTheDocument();
+      expect(screen.getByText(/Original check-in: 6:07:00 PM/i)).toBeInTheDocument();
+      expect(screen.getByText("6:07:00 PM")).toBeInTheDocument();
+    });
+
+    it("dispatches SCAN_FAILED_NETWORK on network error without showing accepted state", async () => {
+      server.use(
+        http.post("*/functions/v1/checkin/scan", () => HttpResponse.error()),
+      );
+
+      const dispatch = vi.fn();
+      const user = userEvent.setup();
+      renderWithProviders(
+        <ScanSimulator
+          dispatch={dispatch}
+          isResolving={false}
+          assignedEventId={ASSIGNED_EVENT_ID}
+        />,
+      );
+
+      await user.type(
+        screen.getByPlaceholderText(/paste or enter signed qr token/i),
+        "tok-network",
+      );
+      await user.click(screen.getByRole("button", { name: /^scan$/i }));
+
+      await waitFor(() => {
+        expect(dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({ type: "SCAN_FAILED_NETWORK" }),
+        );
+      });
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "SCAN_RESOLVED_SUCCESS" }),
+      );
+    });
+
+    it("resets scan state and redirects to sign-in on 401 from checkin/scan", async () => {
+      server.use(
+        http.post("*/functions/v1/checkin/scan", () =>
+          HttpResponse.json(
+            { code: "UNAUTHORIZED", message: "JWT expired" },
+            { status: 401 },
+          ),
+        ),
+      );
+
+      const dispatch = vi.fn();
+      const user = userEvent.setup();
+      renderWithProviders(
+        <ScanSimulator
+          dispatch={dispatch}
+          isResolving={false}
+          assignedEventId={ASSIGNED_EVENT_ID}
+        />,
+        "/staff",
+      );
+
+      await user.type(
+        screen.getByPlaceholderText(/paste or enter signed qr token/i),
+        "tok-401",
+      );
+      await user.click(screen.getByRole("button", { name: /^scan$/i }));
+
+      await waitFor(() => {
+        expect(dispatch).toHaveBeenCalledWith({ type: "SCAN_RESET" });
+      });
+      expect(dispatch).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "SCAN_RESOLVED_SUCCESS" }),
+      );
     });
   });
 });

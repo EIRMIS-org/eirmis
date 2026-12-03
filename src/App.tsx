@@ -15,19 +15,20 @@ import { useSession } from '@/app/providers/use-session'
 import { AppRouter } from '@/app/routing/app-router'
 
 export function SessionCacheGuard() {
-  const { role } = useSession()
+  const { role, userId } = useSession()
   const queryClient = useQueryClient()
-  const previousRoleRef = useRef(role)
+  const sessionKey = `${role}:${userId ?? ''}`
+  const previousKeyRef = useRef(sessionKey)
 
   useEffect(() => {
-    const previousRole = previousRoleRef.current
-    previousRoleRef.current = role
+    const previousKey = previousKeyRef.current
+    previousKeyRef.current = sessionKey
 
-    // Clear cache whenever the active role identity transitions.
-    if (previousRole !== role) {
+    // Clear cache whenever the active role or authenticated user transitions.
+    if (previousKey !== sessionKey) {
       queryClient.clear()
     }
-  }, [queryClient, role])
+  }, [queryClient, sessionKey])
 
   return null
 }
