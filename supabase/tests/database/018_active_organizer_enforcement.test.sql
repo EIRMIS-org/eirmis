@@ -38,12 +38,13 @@ VALUES (
 -- Grant the pending organizer an active Check-in Assignment on organizer1's seeded event
 -- to verify dual-role Check-in Staff access remains unaffected.
 INSERT INTO public.checkin_assignments (
-  id, event_id, staff_email, auth_user_id, status
+  id, event_id, staff_email, auth_user_id, invited_by, status
 ) VALUES (
   '28200000-0000-0000-0000-000000000002',
   '55555555-5555-5555-5555-555555555555',
   'organizer2@example.com',
   '11111111-1111-1111-1111-111111111112',
+  '11111111-1111-1111-1111-111111111111',
   'active'
 );
 
