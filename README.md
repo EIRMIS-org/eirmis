@@ -52,7 +52,7 @@ EIRMIS centralizes event creation, guest list management, invitation delivery, R
 | Member | Cerna, Ronald A. | `@Rcerna24` |
 | Member | Cormanes, Jo Mari Jess Y. | `@Cormz12-26` |
 | Member | Delima, Kyla Gayle | `@bluebirbb` |
-| Member | Kahano, John Andrei B. | `@Andrei Kahano` |
+| Member | Kahano, John Andrei B. | `@AndreiKahano` |
 | Member | Mendoza II, Exzon Y. | `@Floranboi` |
 | Member | Nocerale, Angel M. | `@NoSeeReally` |
 | Member | Oreiro, Genesis AR S. | `@nyx-garso` |
