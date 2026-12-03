@@ -1,0 +1,70 @@
+ScanCheckInRequest:
+  type: object
+  description: >
+    Request body for the `scanCheckIn` Edge Function.
+    The function verifies the `qr_token` signature, checks that the caller has
+    an `active` `CheckInAssignment` for the token's event, and records the check-in.
+    A client-side check-in write would be forgeable — this must go through the function.
+  example:
+    qr_token: eyJhbGciOiJIUzI1NiJ9.attendee-token-payload.signature
+  required: [qr_token]
+  properties:
+    event_id:
+      type: string
+      format: uuid
+      description: Selected scanner event. When provided, must match the signed event claim or the scan returns 422.
+    qr_token:
+      type: string
+      description: The signed QR token scanned from the attendee's QR code.
+      example: eyJhbGciOiJIUzI1NiJ9.attendee-token-payload.signature
+
+ScanCheckInResponse:
+  type: object
+  description: >
+    Response from the `scanCheckIn` Edge Function. Discriminated by `result`:
+    - `accepted`         — first-time successful check-in.
+    - `already_checked_in` — attendee was previously checked in (re-scan/re-entry).
+      The organizer UI should surface this distinctly from an error.
+    - `invalid_token`    — the signed token does not resolve to an approved attendee.
+    Malformed, expired, or tampered tokens are rejected with HTTP 422.
+  example:
+    result: accepted
+    attendee:
+      id: 77777777-7777-7777-7777-777777777777
+      invitation_id: 66666666-6666-6666-6666-666666666666
+      full_name: Maria Santos
+      email: maria.santos@example.com
+      is_primary: true
+      status: approved
+      submitted_at: '2026-10-05T14:00:00+08:00'
+      reviewed_by: 11111111-1111-1111-1111-111111111111
+      reviewed_at: '2026-10-06T09:00:00+08:00'
+      review_reason: Primary guest approved
+      qr_token: eyJhbGciOiJIUzI1NiJ9.attendee-token-payload.signature
+      checked_in: true
+      checked_in_at: '2026-12-15T18:07:00+08:00'
+      checked_in_by: 44444444-4444-4444-4444-444444444444
+      is_walk_in: false
+    checked_in_at: '2026-12-15T18:07:00+08:00'
+    message: null
+  required: [result, attendee]
+  properties:
+    result:
+      type: string
+      enum: [accepted, already_checked_in, invalid_token]
+      description: Check-in processing result status.
+      example: accepted
+    attendee:
+      anyOf:
+        - $ref: './Attendee.yaml#/Attendee'
+        - type: 'null'
+      description: Null when the signed token does not resolve to an approved attendee.
+    checked_in_at:
+      type: ['string', 'null']
+      format: date-time
+      description: Set when `result = accepted` or `already_checked_in`.
+      example: '2026-12-15T18:07:00+08:00'
+    message:
+      type: ['string', 'null']
+      description: Human-readable context message (e.g. re-entry notice).
+      example: null

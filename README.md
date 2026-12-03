@@ -48,19 +48,19 @@ EIRMIS centralizes event creation, guest list management, invitation delivery, R
 | Role | Name | GitHub Username |
 |---|---|---|
 | Team Leader | Fiel, Jack Jonel D. | `@BigDrems` |
-| Member | Caballes, Ervin James Lenzo | `@username` |
+| Member | Caballes, Ervin James Lenzo | `@caballeservinjames889-maker` |
 | Member | Cerna, Ronald A. | `@Rcerna24` |
-| Member | Cormanes, Jo Mari Jess Y. | `@username` |
+| Member | Cormanes, Jo Mari Jess Y. | `@Cormz12-26` |
 | Member | Delima, Kyla Gayle | `@bluebirbb` |
-| Member | Kahano, John Andrei B. | `@Andrei Kahano` |
-| Member | Mendoza II, Exzon Y. | `@username` |
-| Member | Nocerale, Angel M. | `@username` |
+| Member | Kahano, John Andrei B. | `@AndreiKahano` |
+| Member | Mendoza II, Exzon Y. | `@Floranboi` |
+| Member | Nocerale, Angel M. | `@NoSeeReally` |
 | Member | Oreiro, Genesis AR S. | `@nyx-garso` |
-| Member | Ortula, Jebron R. | `@username` |
+| Member | Ortula, Jebron R. | `@Jebzzzzz` |
 | Member | Piangco, Pete Alexander N. | `@Filch119` |
-| Member | Rodriguez, Edgar Jr. A. | `@username` |
-| Member | Suico, Gian Carlo | `@username` |
-| Member | Villasotes, Jian | `@username` |
+| Member | Rodriguez, Edgar Jr. A. | `@Edgar202323` |
+| Member | Suico, Gian Carlo | `@kindocarloo` |
+| Member | Villasotes, Jian | `@trojian-00` |
 | Member | Ybas, Martin Benedict E. | `@MarteenyWeeny` |
 
 ---
@@ -99,7 +99,7 @@ EIRMIS centralizes event creation, guest list management, invitation delivery, R
 | CI/CD | GitHub Actions |
 | Project Management | GitHub Issues, Milestones, Projects (board), Pull Requests |
 | Hosting | Vercel (static SPA build) + hosted Supabase project (database/auth/storage/realtime) |
-| Node | 20.x (pin via `.nvmrc`) |
+| Node | 22.x LTS (`>=22.13.0`, pin via `.nvmrc`) |
 | Package manager | npm — one lockfile (`package-lock.json`); do not introduce a second package manager |
 
 ### Contract-First Convention
@@ -122,13 +122,26 @@ EIRMIS leans on this boundary hard, because it has four differently-trusted clie
 
 ### Prerequisites
 
-- Node.js 20.x (`nvm use`)
+- Node.js 22.x LTS (`>=22.13.0`; `nvm use` — pinned in `.nvmrc`)
 - npm — the canonical package manager for this project; commit only `package-lock.json`
 - Docker (for local Supabase)
 - A Supabase project (Database, Auth, Storage, Realtime enabled), remote for staging/production
 - A Google Cloud OAuth client for organizer/admin Google Sign-In — a standard OAuth consent screen is sufficient; no Google Workspace domain restriction is required or configured
 - A Resend account/API key, also configured as Supabase Auth's custom SMTP provider (Supabase dashboard → Auth → SMTP Settings)
 - A file-scanning API key (e.g. VirusTotal) for HTML invitation validation
+
+### Local setup
+
+EIRMIS tests (`npm run test`) require **Node 22.13+** (Node 22 LTS, pinned in `.nvmrc`). The test toolchain (`vitest@5.1.0`, `msw@3.0.3`, `jsdom@29.1.1`) uses Node 22+ APIs (`Set.prototype.intersection`, `Map.groupBy`) — running on Node 20 fails all MSW-backed suites, and older/mismatched Node installs can fail test suites with `"Vitest failed to find the runner"` / `"Cannot read properties of undefined (reading 'config')"`. A `pretest` script checks your active Node version and exits early with a clear reminder if it is below `22.13.0`.
+
+- **Windows (`nvm-windows`):** *(install `nvm-windows` to a space-free path like `C:\nvm`)*
+  ```powershell
+  nvm install 22 && nvm use 22
+  ```
+- **macOS / Linux (`nvm`):**
+  ```bash
+  nvm install && nvm use
+  ```
 
 ### Environment Variables
 
@@ -142,6 +155,7 @@ VITE_STORAGE_BUCKET_DESIGNS=        # bucket name for invitation gallery images 
 Every secret is an **Edge Function secret**, never an app variable — with no application server, there is no server-side app environment to hide one in:
 ```bash
 supabase secrets set RESEND_API_KEY=...
+supabase secrets set RESEND_FROM_EMAIL="EIRMIS <tickets@your-verified-domain.com>"
 supabase secrets set VIRUSTOTAL_API_KEY=...
 ```
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected into Edge Functions by the platform automatically — do not add them to `.env.local`. Google OAuth client ID/secret and the Resend SMTP credentials are configured in the Supabase Auth provider dashboard, not as app-level environment variables at all.
@@ -166,6 +180,63 @@ supabase gen types typescript --local > src/lib/supabase/database.types.ts
 supabase functions serve                # run Edge Functions locally
 ```
 Configure Supabase Auth locally to match production: Google provider with no domain allowlist, email OTP/magic-link provider enabled, and custom SMTP pointed at Resend. Run `supabase gen types typescript` again after every schema-changing migration.
+
+### Running E2E tests locally
+
+Prerequisites: Node.js 22.13+, Docker, and the Supabase CLI. Before starting
+local Supabase, provision local Edge Function settings in
+`supabase/functions/.env` (matching CI's synthetic values for
+`QR_SIGNING_SECRET`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL`), export
+`QR_SIGNING_SECRET` for the check-in staff spec, install Chromium for
+Playwright, and then run the suite. The Playwright config reads remaining
+Supabase URL/anon keys from the local CLI in memory, and any variables already
+set by CI take priority:
+
+```powershell
+@"
+QR_SIGNING_SECRET=e2e-local-qr-signing-secret
+RESEND_API_KEY=e2e-placeholder-key
+RESEND_FROM_EMAIL=EIRMIS <noreply@eirmis.local>
+"@ | Set-Content -Path supabase/functions/.env
+$env:QR_SIGNING_SECRET = "e2e-local-qr-signing-secret"
+
+supabase start
+supabase db reset
+npx playwright install --with-deps chromium
+npm run test:e2e
+```
+
+The Playwright web server builds and previews the app at
+`http://127.0.0.1:3000`; because this is a production build served through
+`vite preview`, `VITE_USE_MOCK` is off and the app runs against live local
+Supabase Auth, PostgREST, Realtime, and Storage. If local Supabase is not
+running, the test command exits with a `run supabase start first` message.
+The role helper performs a **seeded-user password sign-in** using the anon key
+(its `SEEDED_PASSWORD` must match the password assigned to seeded users in
+`supabase/seed.sql`) and persists the real Supabase Auth session so
+`SessionProvider` resolves roles via `resolveLiveSession`. Tests can request
+`organizerPage`, `adminPage`, `staffPage`, or `guestPage` from
+`e2e/fixtures.ts`; each fixture creates and closes its own browser context.
+`guestPage` deliberately starts with an empty `localStorage`, no Supabase
+session, and no persisted role — guests authenticate through the live magic-link
+flow captured with the `mailpit` helper (`checkpoint()` and
+`waitForMagicLink({ recipient, checkpoint })`, using a unique synthetic email
+per parallel test). Local E2E tests never connect to remote Supabase or automate
+Google OAuth.
+
+### E2E CI artifacts
+
+On failed CI E2E runs, the workflow uploads only the scrubbed Playwright trace
+ZIP files under `test-results/` and `test-results/report.json`. The sanitizer
+redacts credentials, JWTs, email addresses, and other sensitive values in the
+report and trace text entries, recursively including nested ZIPs, and removes
+image entries. Loose screenshots and videos are deleted and excluded because
+images and recordings cannot be reliably redacted. `error-context.md` is also
+excluded by the upload allowlist; it can contain raw DOM, input, or error
+details, so the scrubbed trace and JSON report are preferred. The sanitizer
+still scrubs markdown files as defense in depth. The HTML report bundle is
+excluded because its `index.html` embeds report data in a base64 ZIP that the
+sanitizer cannot safely inspect; the standalone JSON report is used instead.
 
 ### Generating the API Client
 
@@ -206,8 +277,12 @@ The app runs at `http://localhost:5173`.
 | `npm run preview` | Serve the production bundle locally |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | `tsc --noEmit` |
-| `npm run test` | Unit/component tests (Vitest + RTL) |
-| `npm run test:e2e` | End-to-end tests (Playwright) |
+| `npm run test` | Unit/component tests (Vitest: frontend `src/` + Supabase Edge Function unit tests) |
+| `npm run test:watch` | Run Vitest in watch mode |
+| `npm run test:deno` | Deno Edge Function tests (`supabase/functions/**/*_test.ts`) |
+| `npm run test:db` | pgTAP database tests (`supabase test db`) |
+| `npm run test:db:concurrency` | Capacity concurrency integration tests (PowerShell + local Supabase) |
+| `npm run test:e2e` | Playwright E2E tests against local Supabase (see [Running E2E tests locally](#running-e2e-tests-locally)) |
 | `npm run contract:lint` | Lint `contract/openapi.yaml` (`redocly lint`) |
 | `npm run contract:gen` | Regenerate the typed API client from the contract |
 | `npm run contract:check` | Fail if the generated client is stale or PostgREST has drifted from the contract |
@@ -389,9 +464,7 @@ Scheduled reminders (e.g. T-7-day, T-1-day before the event) are configured per 
 
 ### Audit & Integrity
 
-All state-changing actions are logged to `AuditLogEntry`, including: `attendee.approved`, `attendee.rejected`, `attendee.approved_over_capacity`, `headcount_request.approved`, `headcount_request.rejected`, `invitation_design.uploaded`, `invitation_design.validation_failed`, `qr.bulk_sent`, `checkin.attendee_scanned`, `checkin_assignment.granted`, `checkin_assignment.revoked`, `organizer.verified`. The audit log is append-only/immutable at the DB level.
-
----
+All state-changing actions are logged to `AuditLogEntry`, including: `attendee.approved`, `attendee.rejected`, `attendee.approved_over_capacity`, `headcount_request.approved`, `headcount_request.rejected`, `invitation_design.uploaded`, `invitation_design.validation_failed`, `qr_bundle_sent`, `checkin.attendee_scanned`, `checkin_assignment.granted`, `checkin_assignment.revoked`, `organizer.verified`. The audit log is append-only/immutable at the DB level.
 
 ## 7. Data Model Reference
 
@@ -400,23 +473,24 @@ All state-changing actions are logged to `AuditLogEntry`, including: `attendee.a
 | Entity | Purpose |
 |---|---|
 | OrganizerProfile | Base identity for an Event Organizer (linked 1:1 to `auth.users.id`), verification status |
+| AdminProfile | Base identity for a System Administrator (linked 1:1 to `auth.users.id`); provisioned directly, not self-registered |
 | Event | An organizer-owned event: capacity, RSVP deadline, visibility mode, status lifecycle |
-| ReminderSchedule | Configured scheduled-reminder offsets (e.g. T-7, T-1) for an event |
+| ReminderSchedule | Configured scheduled-reminder offsets (e.g. T-7, T-1) with time-of-day and event timezone for an event |
 | Guest | Cross-event directory row, deduplicated by email; optionally linked to a Supabase Auth identity |
-| Invitation | Per-event, per-guest invitation; `party_size`/`checked_in_count` are cached rollups, not directly-entered values; no bare-token access field |
+| Invitation | Per-event, per-guest invitation; UNIQUE(event_id, guest_id); `party_size`/`checked_in_count` are cached rollups, not directly-entered values |
 | Attendee | One row per person in an invitation's party — the guest themself plus every additional name they submit |
-| HeadcountIncreaseRequest | A guest's request to raise their invitation's `max_party_size` |
+| HeadcountIncreaseRequest | A guest's request to raise their invitation's `max_party_size`; at most one pending request per invitation at a time |
 | InvitationDesign | An event's creative-asset configuration: image gallery or single validated HTML file |
 | InvitationImage | One image within an event's gallery-mode invitation design |
 | CheckInAssignment | A per-event delegation of check-in access to a Check-in Staff member, with its own auth linkage |
-| EmailLog | Record of every transactional email sent, across all email types |
-| AuditLogEntry | Immutable change/action record |
+| EmailLog | Record of every transactional email sent, across all email types; linked to event, invitation, and/or attendee |
+| AuditLogEntry | Immutable, append-only change/action record |
 
-### Field-Level Schema Sketch
+### Field-Level Schema
 
-This is a lightweight starting point for migration authoring, not final DDL — types, constraints, and indexes should be refined during actual schema implementation.
+> **Note:** This section reflects the authoritative, post-M1-07 schema as implemented in `supabase/migrations/`. Migration files are the ground truth for DDL; this table is the human-readable reference.
 
-**OrganizerProfile**
+**OrganizerProfile** (`organizer_profiles`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | equals `auth.users.id` |
@@ -425,7 +499,15 @@ This is a lightweight starting point for migration authoring, not final DDL — 
 | `status` | enum(`pending`,`active`) | default `pending`; admin-only to change |
 | `created_at`, `updated_at` | timestamptz | |
 
-**Event**
+**AdminProfile** (`admin_profiles`) — *separate table from OrganizerProfile (D8)*
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid, PK | equals `auth.users.id`; provisioned directly, not self-registered |
+| `email` | text, unique, not null | |
+| `full_name` | text, not null | |
+| `created_at` | timestamptz | no `updated_at` — admin rows are provisioned and do not change |
+
+**Event** (`events`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
@@ -433,136 +515,150 @@ This is a lightweight starting point for migration authoring, not final DDL — 
 | `title` | text, not null | |
 | `slug` | text, unique, not null | used in `/register/:slug` for `open_registration` events |
 | `description` | text, nullable | |
-| `starts_at`, `ends_at` | timestamptz, not null | |
-| `location` | text, nullable | |
+| `cover_image_url` | text, nullable | optional featured image for event cards and email headers; separate from InvitationDesign (D14) |
+| `starts_at`, `ends_at` | timestamptz, not null | `ends_at > starts_at` enforced by CHECK |
+| `event_timezone` | text, not null | IANA timezone string (e.g. `Asia/Manila`); used to localise reminder send times (D9) |
+| `venue_name` | text, nullable | structured location field (D11) |
+| `address` | text, nullable | structured location field (D11) |
+| `city` | text, nullable | structured location field (D11) |
+| `location_url` | text, nullable | optional map/directions link (D11) |
 | `capacity` | int, not null | ceiling checked atomically against approved-Attendee count |
-| `rsvp_deadline` | timestamptz, not null | |
+| `rsvp_deadline` | timestamptz, not null | `rsvp_deadline ≤ starts_at` enforced by CHECK |
 | `visibility_mode` | enum(`open_registration`,`invite_only`) | not null |
 | `status` | enum(`draft`,`published`,`closed`,`archived`) | not null, default `draft` |
+| `deleted_at` | timestamptz, nullable | soft-delete; `null` = active; events are never hard-deleted (D6) |
 | `created_at`, `updated_at` | timestamptz | |
 
-**ReminderSchedule**
+**ReminderSchedule** (`reminder_schedules`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
 | `event_id` | uuid, FK → Event, not null | |
-| `days_before_event` | int, not null | e.g. `7`, `1` |
+| `days_before_event` | int, not null, > 0 | e.g. `7`, `1`; UNIQUE(event_id, days_before_event) |
+| `send_time_of_day` | time, not null | local time in the event's `event_timezone` at which the reminder fires (D9) |
 | `enabled` | boolean, not null, default true | |
 | `last_sent_at` | timestamptz, nullable | set once the scheduled job dispatches this reminder |
 
-**Guest**
+**Guest** (`guests`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
 | `email` | text, unique, not null | deduplication key across the directory |
 | `full_name` | text, not null | |
-| `auth_user_id` | uuid, nullable, FK → `auth.users.id` | populated on first successful magic-link login; may be `null` for organizer-added or self-registered guests who haven't logged in yet |
+| `auth_user_id` | uuid, nullable, unique, FK → `auth.users.id` | populated on first successful magic-link login; may be `null` for organizer-added or self-registered guests who haven't logged in yet |
 | `created_at`, `updated_at` | timestamptz | |
 
-**Invitation**
+**Invitation** (`invitations`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
 | `event_id` | uuid, FK → Event, not null | |
 | `guest_id` | uuid, FK → Guest, not null | |
+| | | **UNIQUE(event_id, guest_id)** — one invitation per guest per event (D5) |
 | `status` | enum(`pending`,`accepted`,`declined`,`tentative`,`waitlisted`) | |
-| `max_party_size` | int, not null | organizer-set ceiling on total heads for this invitation, including the guest; raised by an approved `HeadcountIncreaseRequest` |
-| `party_size` | int | **cached**, trigger-maintained count of this invitation's `approved` Attendees — not directly editable |
-| `checked_in_count` | int | **cached**, trigger-maintained count of this invitation's checked-in Attendees |
-| `dietary_preference`, `special_requests` | text, nullable | |
+| `max_party_size` | int, not null, ≥ 1 | organizer-set ceiling on total heads for this invitation, including the guest; raised by an approved `HeadcountIncreaseRequest` |
+| `party_size` | int, not null, default 0 | **cached**, trigger-maintained count of this invitation's `approved` Attendees — not directly editable |
+| `checked_in_count` | int, not null, default 0 | **cached**, trigger-maintained count of this invitation's checked-in Attendees |
+| `dietary_preference`, `special_requests` | text, nullable | invitation-level (covers whole party) |
 | `invited_by` | uuid, FK → OrganizerProfile, nullable | null for guest-initiated (open-registration) invitations |
 | `invited_at`, `responded_at`, `waitlisted_at` | timestamptz, nullable | |
 | `created_at`, `updated_at` | timestamptz | |
 
-**Attendee**
+**Attendee** (`attendees`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
-| `invitation_id` | uuid, FK, not null | |
+| `invitation_id` | uuid, FK → Invitation, not null | |
 | `full_name` | text, not null | |
 | `email` | text, nullable | **not unique** — the same email may appear on multiple Attendee rows, or be absent entirely |
 | `is_primary` | boolean, not null, default false | true only for the auto-created record representing the inviting guest |
 | `status` | enum(`pending`,`approved`,`rejected`) | `is_primary` rows are created directly as `approved` |
-| `qr_token` | text, unique, nullable | nullable until `status = approved` |
+| `qr_token` | text, unique, nullable | nullable until `status = approved`; issued by `decideAttendee` Edge Function |
 | `submitted_at` | timestamptz | |
 | `reviewed_by` | uuid, FK → OrganizerProfile, nullable | |
 | `reviewed_at`, `review_reason` | nullable | |
-| `checked_in`, `checked_in_at`, `checked_in_by` | nullable | `checked_in_by` may reference an OrganizerProfile or a CheckInAssignment |
+| `checked_in` | boolean, not null, default false | |
+| `checked_in_at` | timestamptz, nullable | |
+| `checked_in_by` | uuid, nullable, FK → `auth.users.id` | set by `scanCheckIn` Edge Function; resolves to the organizer or staff member who performed the scan via their shared `auth.users` identity (D4) |
 | `is_walk_in` | boolean, not null, default false | |
 
-**HeadcountIncreaseRequest**
+**HeadcountIncreaseRequest** (`headcount_increase_requests`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
-| `invitation_id` | uuid, FK, not null | |
-| `requested_additional_heads` | int, not null | |
+| `invitation_id` | uuid, FK → Invitation, not null | |
+| `requested_additional_heads` | int, not null, > 0 | |
 | `status` | enum(`pending`,`approved`,`rejected`) | |
 | `note` | text, nullable | guest-provided reason |
 | `requested_at` | timestamptz | |
 | `reviewed_by`, `reviewed_at`, `review_reason` | nullable | |
+| | | **Partial UNIQUE index on (invitation_id) WHERE status = 'pending'** — at most one pending request per invitation at a time (D10) |
 
-**InvitationDesign**
+**InvitationDesign** (`invitation_designs`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
-| `event_id` | uuid, FK, unique | an event has zero or one design |
+| `event_id` | uuid, FK → Event, unique | an event has zero or one design |
 | `design_type` | enum(`images`,`html`) | |
 | `html_storage_path` | text, nullable | required if `design_type = html`; Supabase Storage path |
-| `validation_status` | enum(`pending`,`passed`,`failed`) | only `passed` HTML designs are ever served to guests |
+| `validation_status` | enum(`pending`,`passed`,`failed`), nullable | only meaningful for `html` designs; only `passed` designs are served to guests |
 | `validation_notes` | text, nullable | plain-language message for the organizer when `failed` |
 | `validated_at` | timestamptz, nullable | |
 | `created_at`, `updated_at` | timestamptz | |
 
-**InvitationImage**
-| Field | Type | Notes |
-|---|---|---|
-| `id` | uuid, PK | |
-| `event_id` | uuid, FK, not null | |
-| `storage_path` | text, not null | Supabase Storage path |
-| `sort_order` | int, not null | gallery display order |
-| `caption` | text, nullable | |
-| `created_at` | timestamptz | |
-
-**CheckInAssignment**
+**InvitationImage** (`invitation_images`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
 | `event_id` | uuid, FK → Event, not null | |
-| `staff_email` | text, not null | |
-| `auth_user_id` | uuid, nullable, FK → `auth.users.id` | populated on first successful magic-link login, same lazy-linkage pattern as Guest |
+| `storage_path` | text, not null | Supabase Storage path |
+| `sort_order` | int, not null | gallery display order; UNIQUE(event_id, sort_order) |
+| `caption` | text, nullable | |
+| `created_at` | timestamptz | |
+
+**CheckInAssignment** (`checkin_assignments`)
+| Field | Type | Notes |
+|---|---|---|
+| `id` | uuid, PK | |
+| `event_id` | uuid, FK → Event, not null | |
+| `staff_email` | text, not null | UNIQUE(event_id, staff_email) |
+| `auth_user_id` | uuid, nullable, unique, FK → `auth.users.id` | populated on first successful magic-link login, same lazy-linkage pattern as Guest |
 | `invited_by` | uuid, FK → OrganizerProfile, not null | |
 | `status` | enum(`invited`,`active`,`revoked`) | default `invited`; becomes `active` on first login, `revoked` when the organizer cuts off access |
 | `created_at`, `updated_at` | timestamptz | |
 
-**EmailLog**
+**EmailLog** (`email_logs`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
 | `event_id` | uuid, FK → Event, nullable | null for org-wide/admin-facing emails |
+| `invitation_id` | uuid, FK → Invitation, nullable | enables per-invitation email history without joining on address (D7) |
+| `attendee_id` | uuid, FK → Attendee, nullable | set for attendee-specific emails (D7) |
 | `recipient_email` | text, not null | |
-| `type` | text, not null | see the type list in §6 (Reminders & Notifications) |
+| `type` | text, not null | see the full type list in §6 (Reminders & Notifications), including `invitation_nudge` for tentative invitations (D3) |
 | `provider_message_id` | text, nullable | Resend's message ID, for delivery troubleshooting |
 | `status` | enum(`queued`,`sent`,`failed`) | |
 | `sent_at` | timestamptz, nullable | |
 | `created_at` | timestamptz | |
 
-**AuditLogEntry**
+**AuditLogEntry** (`audit_log_entries`)
 | Field | Type | Notes |
 |---|---|---|
 | `id` | uuid, PK | |
-| `actor_type` | enum(`organizer`,`guest`,`system`) | `system` for scheduled-job-triggered events |
-| `actor_id` | uuid, nullable | FK to OrganizerProfile or Guest depending on `actor_type`; null when `actor_type = system` |
-| `action` | text, not null | e.g. `attendee.approved`, `checkin_assignment.revoked` |
+| `actor_type` | enum(`organizer`,`guest`,`check_in_staff`,`system`) | `check_in_staff` added (D15); `system` for scheduled-job-triggered events |
+| `actor_id` | uuid, nullable | FK semantics: OrganizerProfile.id \| Guest.id \| CheckInAssignment.id depending on `actor_type`; null when `actor_type = system` (D15) |
+| `action` | text, not null | e.g. `attendee.approved`, `checkin.attendee_scanned`, `checkin.attendee_rescanned` |
 | `entity_type`, `entity_id` | text / uuid, not null | |
 | `old_value`, `new_value` | jsonb, nullable | |
 | `reason` | text, nullable | |
-| `created_at` | timestamptz, not null | append-only/immutable at the DB level |
+| `created_at` | timestamptz, not null | append-only/immutable — UPDATE and DELETE denied for all roles via RLS |
 
 ### Relationship / Cardinality Summary
 
 | Entity A | Relationship | Entity B | Cardinality |
 |---|---|---|---|
 | OrganizerProfile | owns | Event | 1 : many |
+| AdminProfile | manages | OrganizerProfile (status only) | 1 : many |
 | Event | has | ReminderSchedule | 1 : many |
 | Event | has (via Guest) | Invitation | 1 : many |
 | Guest | has | Invitation | 1 : many, across events |
@@ -573,10 +669,26 @@ This is a lightweight starting point for migration authoring, not final DDL — 
 | Guest | linked to (optional) | `auth.users` | 1 : 0..1 |
 | Event | has | CheckInAssignment | 1 : many |
 | CheckInAssignment | linked to (optional) | `auth.users` | 1 : 0..1 |
+| Attendee.checked_in_by | references | `auth.users` | many : 1 (covers organizer and staff scanners) |
 | Any auditable entity | generates | AuditLogEntry | 1 : many |
-| Event/Guest/OrganizerProfile | generates (as recipient context) | EmailLog | 1 : many |
+| Event / Invitation / Attendee | generates (as context) | EmailLog | 1 : many |
+
+### Key DB Invariants (enforced server-side)
+
+| Invariant | Mechanism |
+|---|---|
+| One invitation per guest per event | UNIQUE(event_id, guest_id) on `invitations` |
+| At most one pending headcount request per invitation | Partial UNIQUE index on `headcount_increase_requests(invitation_id) WHERE status = 'pending'` |
+| `party_size` = count of approved Attendees | DB trigger `trg_attendee_update_invitation_counts` |
+| `checked_in_count` = count of checked-in Attendees | Same trigger |
+| Primary Attendee auto-created on invitation acceptance | DB trigger `trg_invitation_accept_create_primary_attendee` (idempotent) |
+| RSVP deadline lock | DB trigger `trg_invitations_rsvp_deadline_lock` (service role bypasses) |
+| Event capacity ceiling | Atomic check in `decideAttendee` Edge Function (soft check with audited override) |
+| `audit_log_entries` append-only | RLS `USING (false)` on UPDATE and DELETE for all roles |
+| No hard deletes for Events or Guests | RLS + no DELETE policy; `deleted_at` soft-delete for Events only |
 
 ---
+
 
 ## 8. UI/UX Sitemap & Features
 
@@ -774,6 +886,15 @@ SQL migrations live in `supabase/migrations/`, one logical change per file, name
 - Video or animated invitation formats.
 - Partial approval of headcount-increase requests (v1 is approve-in-full or reject).
 
+### Deferred to M5 (from the M4 audit)
+
+- Global 401/session-expiry handling and post-login redirect memory
+- Request cancellation (`AbortController`) in the API client
+- Offline detection and queued-action retry
+- End-to-end tests for the RSVP → approve → scan flow
+- i18n / RTL (strings are hardcoded English; `Intl` is already used for dates)
+- Error reporting service hookup (the `TODO(M5)` in `src/app/errors/error-boundary.tsx:34`)
+
 ---
 
 ## 12. Assumptions & Decisions Log
@@ -857,9 +978,10 @@ Workflows in `.github/workflows/` run on every PR:
 - Contract check (`npm run contract:check`) — fails if the committed generated client is stale, or if the live PostgREST schema has drifted from what the contract documents
 - Lint (`npm run lint`)
 - Typecheck (`npm run typecheck`)
-- Unit/component tests (`npm run test`)
+- Unit/component tests (`npm run test` for frontend & Supabase Edge Function Vitest suites, plus `npm run test:deno` for Deno Edge Function tests)
+- Database & integration tests (`npm run test:db` pgTAP suite + `npm run test:db:concurrency` capacity concurrency scenarios)
 - Build (`npm run build`)
-- E2E tests (`npm run test:e2e`) against a Supabase instance seeded via `supabase/seed.sql`, run with an authenticated test role (not the service role key) so RLS is actually exercised — including at least one case per role, since role separation is entirely server-side.
+- E2E tests (`npm run test:e2e`) — the "E2E tests" CI job starts local Supabase, runs the Playwright suite, and uploads scrubbed traces on failure.
 
 The contract jobs run first: a PR that changes schema without updating `contract/openapi.yaml` fails before anything else runs, which is the point of the boundary.
 

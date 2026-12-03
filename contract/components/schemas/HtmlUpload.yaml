@@ -1,0 +1,47 @@
+HtmlUploadResponse:
+  type: object
+  description: >
+    Response from the `uploadInvitationHtml` Edge Function.
+    The function:
+    1. Parses the uploaded file with `linkedom` and rejects it synchronously
+       if it contains any reference that would leave the document (external URLs
+       in `href`/`src`/`action`, `<iframe>`, `<link>`, CSS `@import`/`url(http...)`,
+       meta-refresh redirects).
+    2. If the structural scan passes, stores the file in Supabase Storage and
+       creates/updates the `invitation_designs` row with `validation_status = pending`.
+    3. Queues the asynchronous malware scan (e.g. VirusTotal).
+    On structural failure the function returns 422 with this schema's `errors` field.
+  example:
+    design:
+      id: cccccccc-cccc-cccc-cccc-cccccccccccc
+      event_id: 55555555-5555-5555-5555-555555555555
+      design_type: html
+      html_storage_path: designs/55555555-5555-5555-5555-555555555555/invitation.html
+      validation_status: pending
+      validation_notes: null
+      validated_at: null
+      created_at: '2026-11-01T10:00:00+08:00'
+      updated_at: '2026-11-01T10:00:00+08:00'
+    errors: []
+  required: [design]
+  properties:
+    design:
+      $ref: './InvitationDesign.yaml#/InvitationDesign'
+    errors:
+      type: array
+      description: >
+        Present only when the structural scan failed (HTTP 422).
+        Each entry describes one rule violation found in the uploaded file.
+      items:
+        type: object
+        required: [rule, detail]
+        properties:
+          rule:
+            type: string
+            description: Which scan rule was violated.
+            example: external_href
+          detail:
+            type: string
+            description: Human-readable description of the violation.
+            example: 'Found external href: https://external.example.com/script.js'
+      example: []

@@ -1,0 +1,33 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+# Environment files — never commit real credentials
+.env
+.env.local
+# .env.local.example is intentionally tracked (contains no real credentials)
+!.env.local.example
+e2e/.auth/
+playwright-report/
+test-results/
+
+contract/generated/docs
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+supabase/.temp/

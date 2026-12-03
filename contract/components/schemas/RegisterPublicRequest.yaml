@@ -1,0 +1,22 @@
+type: object
+description: Request payload for public self-registration to an open event.
+example:
+  event_id: 55555555-5555-5555-5555-555555555555
+  email: newguest@example.com
+  full_name: Juan dela Cruz
+required: [event_id, email, full_name]
+properties:
+  event_id:
+    type: string
+    format: uuid
+    description: The ID of the open-registration event to register for.
+    example: 55555555-5555-5555-5555-555555555555
+  email:
+    type: string
+    format: email
+    description: Guest's email address.
+    example: newguest@example.com
+  full_name:
+    type: string
+    description: Guest's full name.
+    example: Juan dela Cruz

@@ -1,0 +1,32 @@
+ScanCallbackRequest:
+  type: object
+  description: >
+    Request body received by the `handleScanCallback` Edge Function from the
+    third-party file-scanning service (e.g. VirusTotal webhook).
+    This operation is service-role only — it is NOT reachable from the SPA.
+    The function verifies the callback signature, looks up the associated
+    `invitation_designs` row, and flips `validation_status` to `passed` or `failed`.
+    On `failed`, it sets `validation_notes` and sends an `invitation_design_validation_failed`
+    email to the organizer.
+  example:
+    scan_id: 22222222-2222-2222-2222-222222222222
+    result: clean
+    notes: null
+  required: [scan_id, result]
+  properties:
+    scan_id:
+      type: string
+      format: uuid
+      description: The per-upload scan job UUID assigned when submitting the HTML design to the scanner.
+      example: 22222222-2222-2222-2222-222222222222
+    result:
+      type: string
+      enum: [clean, malicious, inconclusive]
+      description: The outcome reported by the scanning service.
+      example: clean
+    notes:
+      type: ['string', 'null']
+      description: >
+        Plain-language detail from the scanner on why a file was flagged.
+        Stored in `validation_notes` and surfaced to the organizer.
+      example: null
