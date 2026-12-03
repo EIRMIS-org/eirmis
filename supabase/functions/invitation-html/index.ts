@@ -53,6 +53,11 @@ async function upload(req: Request) {
   if (typeof eventId !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(eventId)) {
     return error(400, "Invalid event_id.");
   }
+  const organizer = await db.from("organizer_profiles").select("id")
+    .eq("id", user.id).eq("status", "active").maybeSingle();
+  if (organizer.error) throw organizer.error;
+  if (!organizer.data) return error(403, "Verified active organizer status required.");
+
   const event = await db.from("events").select("id").eq("id", eventId)
     .eq("organizer_id", user.id).is("deleted_at", null).maybeSingle();
   if (event.error) throw event.error;

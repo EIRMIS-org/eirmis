@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import type { z } from "zod";
+import { z } from "zod";
+import { HtmlInvitationViewer } from "@/components/eirmis/html-invitation-viewer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,32 +45,49 @@ import {
   useInvitationDesign,
 } from "@/features/organizer/hooks/use-invitation-design";
 import {
-  useAddInvitationImage,
   useDeleteInvitationImage,
   useUpdateInvitationImage,
+  useUploadInvitationImage,
 } from "@/features/organizer/hooks/use-invitation-image-mutations";
 import { useListInvitationImages } from "@/features/organizer/hooks/use-list-invitation-images";
 import { useUploadInvitationHtml } from "@/features/organizer/hooks/use-upload-invitation-html";
 import {
+  createZodResolver,
   FormRow,
   invitationDesignCreateResolver,
-  invitationImageCreateResolver,
   invitationImageUpdateResolver,
 } from "@/lib/forms";
 import {
   invitationDesignCreateSchema,
-  invitationImageCreateSchema,
   invitationImageUpdateSchema,
 } from "@/lib/forms/schemas/invitation-design";
+import {
+  getInvitationDesignPublicUrl,
+  INVITATION_DESIGN_ACCEPT,
+  validateInvitationDesignImageContent,
+  validateInvitationDesignImageFile,
+} from "@/lib/storage";
 
 type InvitationImageRow = NonNullable<
   ReturnType<typeof useListInvitationImages>["data"]
 >[number];
 
+const galleryImageUploadMetaSchema = z.object({
+  sort_order: z.coerce
+    .number()
+    .int("Sort order must be a whole number")
+    .min(0, "Sort order must be 0 or greater"),
+  caption: z.string().trim().nullable().optional(),
+});
+
+const galleryImageUploadMetaResolver = createZodResolver(
+  galleryImageUploadMetaSchema,
+);
+
 type DesignCreateInput = z.input<typeof invitationDesignCreateSchema>;
 type DesignCreateOutput = z.output<typeof invitationDesignCreateSchema>;
-type ImageCreateInput = z.input<typeof invitationImageCreateSchema>;
-type ImageCreateOutput = z.output<typeof invitationImageCreateSchema>;
+type ImageUploadMetaInput = z.input<typeof galleryImageUploadMetaSchema>;
+type ImageUploadMetaOutput = z.output<typeof galleryImageUploadMetaSchema>;
 type ImageUpdateInput = z.input<typeof invitationImageUpdateSchema>;
 type ImageUpdateOutput = z.output<typeof invitationImageUpdateSchema>;
 
@@ -96,12 +114,19 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   const uploadHtml = useUploadInvitationHtml();
 
   const imagesQuery = useListInvitationImages(eventId);
-  const addImage = useAddInvitationImage();
+  const uploadGalleryImage = useUploadInvitationImage();
   const updateImage = useUpdateInvitationImage();
   const deleteImage = useDeleteInvitationImage();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [selectedGalleryFile, setSelectedGalleryFile] = useState<File | null>(
+    null,
+  );
+  const [galleryFileError, setGalleryFileError] = useState<string | null>(null);
+  const [galleryInputKey, setGalleryInputKey] = useState(0);
+  const gallerySelectionVersionRef = useRef(0);
 
   const [isAddImageOpen, setIsAddImageOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<InvitationImageRow | null>(
@@ -128,25 +153,60 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
     });
   }, [currentDesign?.design_type, designForm, eventId]);
 
-  const addImageForm = useForm<ImageCreateInput, unknown, ImageCreateOutput>({
-    resolver: invitationImageCreateResolver,
+  const addImageForm = useForm<
+    ImageUploadMetaInput,
+    unknown,
+    ImageUploadMetaOutput
+  >({
+    resolver: galleryImageUploadMetaResolver,
     defaultValues: {
-      event_id: eventId,
-      storage_path: "",
       sort_order: images.length + 1,
       caption: "",
     },
   });
 
+  const resetGalleryFileSelection = () => {
+    gallerySelectionVersionRef.current += 1;
+    setSelectedGalleryFile(null);
+    setGalleryFileError(null);
+    setGalleryInputKey((prev) => prev + 1);
+  };
+
   useEffect(() => {
-    if (!isAddImageOpen) return;
-    addImageForm.reset({
-      event_id: eventId,
-      storage_path: "",
-      sort_order: images.length + 1,
-      caption: "",
-    });
-  }, [addImageForm, eventId, images.length, isAddImageOpen]);
+    if (
+      !selectedGalleryFile ||
+      validateInvitationDesignImageFile(selectedGalleryFile)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void validateInvitationDesignImageContent(selectedGalleryFile).then(
+      (contentError) => {
+        if (!cancelled) {
+          setGalleryFileError(contentError);
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGalleryFile]);
+
+  const handleAddImageOpenChange = (open: boolean) => {
+    setIsAddImageOpen(open);
+    if (open) {
+      addImageForm.reset({
+        sort_order: images.length + 1,
+        caption: "",
+      });
+      resetGalleryFileSelection();
+    } else {
+      gallerySelectionVersionRef.current += 1;
+      setSelectedGalleryFile(null);
+    }
+  };
 
   const editImageForm = useForm<ImageUpdateInput, unknown, ImageUpdateOutput>({
     resolver: invitationImageUpdateResolver,
@@ -186,16 +246,33 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
     );
   };
 
-  const handleAddImageSubmit = (values: ImageCreateOutput) => {
-    addImage.mutate(
+  const handleAddImageSubmit = async (values: ImageUploadMetaOutput) => {
+    const fileToUpload = selectedGalleryFile;
+    if (!fileToUpload) {
+      setGalleryFileError("Please select an image file.");
+      return;
+    }
+    const submissionVersion = gallerySelectionVersionRef.current;
+    const validationError =
+      await validateInvitationDesignImageContent(fileToUpload);
+    if (gallerySelectionVersionRef.current !== submissionVersion) {
+      return;
+    }
+    if (validationError) {
+      setGalleryFileError(validationError);
+      return;
+    }
+
+    uploadGalleryImage.mutate(
       {
         event_id: eventId,
-        storage_path: values.storage_path,
+        file: fileToUpload,
         sort_order: values.sort_order,
         caption: values.caption || null,
       },
       {
         onSuccess: () => {
+          resetGalleryFileSelection();
           setIsAddImageOpen(false);
         },
       },
@@ -222,11 +299,17 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
 
   const confirmDeleteImage = () => {
     if (!deletingImage) return;
-    deleteImage.mutate(deletingImage.id, {
-      onSuccess: () => {
-        setDeletingImage(null);
+    deleteImage.mutate(
+      {
+        id: deletingImage.id,
+        storagePath: deletingImage.storage_path,
       },
-    });
+      {
+        onSuccess: () => {
+          setDeletingImage(null);
+        },
+      },
+    );
   };
 
   const renderDesignSection = () => {
@@ -269,8 +352,10 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
               <p className="text-xs uppercase tracking-wider text-muted-foreground">
                 Active mode
               </p>
-              <p className="mt-1 font-medium capitalize text-foreground">
-                {currentDesign.design_type}
+              <p className="mt-1 font-medium text-foreground">
+                {currentDesign.design_type === "html"
+                  ? "HTML Invitation Design"
+                  : "Image gallery"}
               </p>
             </div>
             <div>
@@ -326,7 +411,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
               {...designForm.register("design_type")}
             >
               <option value="images">Image gallery</option>
-              <option value="html">Custom HTML</option>
+              <option value="html">HTML Invitation Design</option>
             </select>
           </div>
           <Button
@@ -338,6 +423,30 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
             {createDesign.isPending ? "Saving…" : "Save design mode"}
           </Button>
         </form>
+
+        {currentDesign?.design_type === "html" &&
+          currentDesign.validation_status === "passed" &&
+          currentDesign.html_storage_path && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">
+                HTML Invitation Design preview
+              </p>
+              <HtmlInvitationViewer
+                storagePath={currentDesign.html_storage_path}
+                title="HTML Invitation Design preview"
+                heightClassName="h-[480px]"
+                showRefreshButton
+              />
+            </div>
+          )}
+
+        {currentDesign?.design_type === "html" &&
+          currentDesign.validation_status !== "passed" && (
+            <p className="text-xs text-muted-foreground">
+              HTML Invitation Design preview becomes available once structural
+              validation and malware scanning pass.
+            </p>
+          )}
       </div>
     );
   };
@@ -387,7 +496,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
           <Button
             className="mt-4"
             size="sm"
-            onClick={() => setIsAddImageOpen(true)}
+            onClick={() => handleAddImageOpenChange(true)}
           >
             <Plus className="h-4 w-4" />
             Add gallery image
@@ -400,6 +509,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead>Preview</TableHead>
             <TableHead>Order</TableHead>
             <TableHead>Storage path</TableHead>
             <TableHead>Caption</TableHead>
@@ -407,40 +517,61 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {images.map((image) => (
-            <TableRow key={image.id}>
-              <TableCell className="font-medium text-foreground">
-                {image.sort_order}
-              </TableCell>
-              <TableCell className="font-mono text-xs text-muted-foreground">
-                {image.storage_path}
-              </TableCell>
-              <TableCell>{image.caption ?? "No caption"}</TableCell>
-              <TableCell className="text-right">
-                <div className="inline-flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setEditingImage(image)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="text-destructive hover:bg-destructive/10"
-                    onClick={() => setDeletingImage(image)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
+          {images.map((image) => {
+            const thumbnailUrl = getInvitationDesignPublicUrl(
+              image.storage_path,
+            );
+            return (
+              <TableRow key={image.id}>
+                <TableCell>
+                  {thumbnailUrl ? (
+                    <img
+                      src={thumbnailUrl}
+                      alt={image.caption || "Gallery image"}
+                      className="h-12 w-16 rounded-md border border-border object-cover"
+                    />
+                  ) : (
+                    <div
+                      aria-label="Gallery image placeholder"
+                      className="flex h-12 w-16 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground"
+                    >
+                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="font-medium text-foreground">
+                  {image.sort_order}
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {image.storage_path}
+                </TableCell>
+                <TableCell>{image.caption ?? "No caption"}</TableCell>
+                <TableCell className="text-right">
+                  <div className="inline-flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditingImage(image)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive hover:bg-destructive/10"
+                      onClick={() => setDeletingImage(image)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     );
@@ -453,8 +584,8 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
           <CardHeader>
             <CardTitle>Invitation design</CardTitle>
             <CardDescription>
-              Choose between an image gallery or a custom self-contained HTML
-              invitation.
+              Choose between an image gallery or a self-contained HTML
+              Invitation Design.
             </CardDescription>
           </CardHeader>
           <CardContent>{renderDesignSection()}</CardContent>
@@ -462,7 +593,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
 
         <Card>
           <CardHeader>
-            <CardTitle>Upload HTML invitation</CardTitle>
+            <CardTitle>Upload HTML Invitation Design</CardTitle>
             <CardDescription>
               Upload a standalone `.html` file. Uploaded files are scanned for
               external links and malware before being served to guests.
@@ -503,7 +634,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
                 Manage and order the images shown in the invitation gallery.
               </CardDescription>
             </div>
-            <Button onClick={() => setIsAddImageOpen(true)}>
+            <Button onClick={() => handleAddImageOpenChange(true)}>
               <Plus className="h-4 w-4" />
               Add image
             </Button>
@@ -512,27 +643,59 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
         </Card>
       </div>
 
-      <Dialog open={isAddImageOpen} onOpenChange={setIsAddImageOpen}>
+      <Dialog open={isAddImageOpen} onOpenChange={handleAddImageOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Add gallery image</DialogTitle>
             <DialogDescription>
-              Register an image storage path and optional caption for this
-              event.
+              Upload a JPEG, PNG, or WebP image (up to 5 MB) for this
+              event&apos;s gallery.
             </DialogDescription>
           </DialogHeader>
           <form
             noValidate
             className="space-y-4"
-            onSubmit={addImageForm.handleSubmit(handleAddImageSubmit)}
+            onSubmit={(event) => {
+              void addImageForm.handleSubmit(handleAddImageSubmit)(event);
+            }}
           >
-            <FormRow
-              id="add-image-path"
-              label="Storage path"
-              placeholder={`designs/${eventId}/gallery/003.jpg`}
-              error={addImageForm.formState.errors.storage_path?.message}
-              {...addImageForm.register("storage_path")}
-            />
+            <div className="space-y-1.5">
+              <Label htmlFor="add-image-file">Image file</Label>
+              <Input
+                key={galleryInputKey}
+                id="add-image-file"
+                type="file"
+                accept={INVITATION_DESIGN_ACCEPT}
+                aria-invalid={Boolean(galleryFileError)}
+                aria-describedby={
+                  galleryFileError ? "add-image-file-error" : "add-image-file-hint"
+                }
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  gallerySelectionVersionRef.current += 1;
+                  setSelectedGalleryFile(file);
+                  setGalleryFileError(
+                    file ? validateInvitationDesignImageFile(file) : null,
+                  );
+                }}
+              />
+              {galleryFileError ? (
+                <p
+                  id="add-image-file-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {galleryFileError}
+                </p>
+              ) : (
+                <p
+                  id="add-image-file-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  JPEG, PNG, or WebP up to 5 MB.
+                </p>
+              )}
+            </div>
             <FormRow
               id="add-image-order"
               label="Sort order"
@@ -552,17 +715,18 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsAddImageOpen(false)}
+                onClick={() => handleAddImageOpenChange(false)}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={
-                  addImageForm.formState.isSubmitting || addImage.isPending
+                  addImageForm.formState.isSubmitting ||
+                  uploadGalleryImage.isPending
                 }
               >
-                {addImage.isPending ? "Adding…" : "Add image"}
+                {uploadGalleryImage.isPending ? "Uploading…" : "Add image"}
               </Button>
             </DialogFooter>
           </form>

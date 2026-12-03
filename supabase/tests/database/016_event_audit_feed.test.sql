@@ -37,7 +37,12 @@ SET LOCAL ROLE authenticated;
 SELECT is(public.list_event_audit_entries('55555555-5555-5555-5555-555555555555', 2, '2099-01-01', '26100000-0000-0000-0000-000000000002')->'entries'->0->>'id',
   '26100000-0000-0000-0000-000000000001', 'newer insert does not shift cursor');
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111112', true);
-SELECT is(jsonb_array_length(public.list_event_audit_entries('26100000-0000-0000-0000-000000000098')->'entries'), 1, 'second organizer can read own event');
+SELECT throws_ok($$SELECT public.list_event_audit_entries('26100000-0000-0000-0000-000000000098')$$, '42501', 'Event not accessible', 'pending organizer rejected on own event');
+RESET ROLE;
+UPDATE public.organizer_profiles SET status = 'active' WHERE id = '11111111-1111-1111-1111-111111111112';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111112', true);
+SELECT is(jsonb_array_length(public.list_event_audit_entries('26100000-0000-0000-0000-000000000098')->'entries'), 1, 'second active organizer can read own event');
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', true);
 SELECT throws_ok($$SELECT public.list_event_audit_entries('55555555-5555-5555-5555-555555555555')$$, '42501', 'Event not accessible', 'other caller rejected');
 SELECT is((SELECT count(*)::integer FROM public.audit_log_entries), 0, 'guest has no direct audit access');

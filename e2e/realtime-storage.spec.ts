@@ -1,6 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { test, expect } from './fixtures.js'
-import { getSupabaseConfig } from './helpers/auth.js'
+import {
+    createLocalRoleStorageState,
+    getSupabaseConfig,
+} from './helpers/auth.js'
 import { createServiceClient } from './helpers/db.js'
 
 const SEEDED_EVENT_1_ID = '55555555-5555-5555-5555-555555555551'
@@ -271,7 +274,83 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
         }
     })
 
-    test('invitation-html signed URLs succeed for authorized roles on passed HTML and fail closed otherwise', async () => {
+    test('organizer Design tab uploads a gallery image to invitation-designs and renders its thumbnail (#281)', async ({
+        organizerPage,
+    }) => {
+        const service = createServiceClient()
+        const caption = `E2E Gallery Upload ${Date.now()}`
+        let uploadedStoragePath: string | null = null
+
+        try {
+            await organizerPage.goto(
+                `/organizer/events/${SEEDED_EVENT_1_ID}?tab=design`,
+            )
+
+            await organizerPage
+                .getByRole('button', { name: /^add image$/i })
+                .click()
+
+            await organizerPage.locator('#add-image-file').setInputFiles({
+                name: 'e2e-gallery-upload.png',
+                mimeType: 'image/png',
+                buffer: ONE_BY_ONE_PNG,
+            })
+            await organizerPage.getByLabel(/caption/i).fill(caption)
+
+            const dialog = organizerPage.getByRole('dialog')
+            await dialog.getByRole('button', { name: /^add image$/i }).click()
+
+            const row = organizerPage.locator('tr', { hasText: caption })
+            await expect(row).toBeVisible({ timeout: 15_000 })
+
+            const thumbnail = row.locator('img')
+            await expect(thumbnail).toBeVisible({ timeout: 10_000 })
+            await expect
+                .poll(async () =>
+                    thumbnail.evaluate((img: HTMLImageElement) => img.naturalWidth),
+                )
+                .toBeGreaterThan(0)
+
+            const { data: rows } = await service
+                .from('invitation_images')
+                .select('id, storage_path')
+                .eq('event_id', SEEDED_EVENT_1_ID)
+                .eq('caption', caption)
+            uploadedStoragePath = rows?.[0]?.storage_path ?? null
+            expect(uploadedStoragePath).toMatch(
+                new RegExp(`^${SEEDED_EVENT_1_ID}/.*e2e-gallery-upload\\.png$`),
+            )
+        } finally {
+            const { data: rowsToClean } = await service
+                .from('invitation_images')
+                .select('storage_path')
+                .eq('event_id', SEEDED_EVENT_1_ID)
+                .eq('caption', caption)
+            const pathsToRemove = Array.from(
+                new Set(
+                    [
+                        uploadedStoragePath,
+                        ...(rowsToClean?.map((row) => row.storage_path) ?? []),
+                    ].filter((path): path is string => Boolean(path)),
+                ),
+            )
+            await service
+                .from('invitation_images')
+                .delete()
+                .eq('event_id', SEEDED_EVENT_1_ID)
+                .eq('caption', caption)
+            if (pathsToRemove.length > 0) {
+                await service.storage
+                    .from('invitation-designs')
+                    .remove(pathsToRemove)
+            }
+        }
+    })
+
+    test('invitation-html signed URLs succeed for authorized roles on passed HTML and fail closed otherwise', async ({
+        browser,
+        organizerPage,
+    }) => {
         const service = createServiceClient()
         const org1 = await createSignedInClient('organizer@example.com')
         const org2 = await createSignedInClient('organizer2@example.com')
@@ -294,6 +373,8 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             .single()
         expect(guestLookupErr).toBeNull()
 
+        let guestContext: Awaited<ReturnType<typeof browser.newContext>> | null =
+            null
         try {
             // Create two isolated events owned by organizer 1
             const startsAt = new Date(Date.now() + 86_400_000 * 2).toISOString()
@@ -329,21 +410,32 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             expect(eventErr).toBeNull()
 
             // Invite seeded guest to both events
-            const { error: invErr } = await service.from('invitations').insert([
-                {
-                    event_id: passedEventId,
-                    guest_id: guestRow!.id,
-                    status: 'accepted',
-                    party_size: 1,
-                },
-                {
-                    event_id: pendingEventId,
-                    guest_id: guestRow!.id,
-                    status: 'accepted',
-                    party_size: 1,
-                },
-            ])
+            const { data: insertedInvitations, error: invErr } = await service
+                .from('invitations')
+                .insert([
+                    {
+                        event_id: passedEventId,
+                        guest_id: guestRow!.id,
+                        status: 'accepted',
+                        party_size: 1,
+                    },
+                    {
+                        event_id: pendingEventId,
+                        guest_id: guestRow!.id,
+                        status: 'accepted',
+                        party_size: 1,
+                    },
+                ])
+                .select('id, event_id')
             expect(invErr).toBeNull()
+            const passedInvitationId = insertedInvitations?.find(
+                (item) => item.event_id === passedEventId,
+            )?.id
+            const pendingInvitationId = insertedInvitations?.find(
+                (item) => item.event_id === pendingEventId,
+            )?.id
+            expect(passedInvitationId).toBeTruthy()
+            expect(pendingInvitationId).toBeTruthy()
 
             // Upload HTML files into private bucket via service_role
             const { error: up1 } = await service.storage
@@ -428,7 +520,60 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
                 expect(error).not.toBeNull()
                 expect(data).toBeNull()
             }
+
+            // 5. Organizer Design tab renders passed HTML Invitation Design in sandboxed iframe (#281)
+            await organizerPage.goto(
+                `/organizer/events/${passedEventId}?tab=design`,
+            )
+            const orgIframe = organizerPage.locator(
+                'iframe[title="HTML Invitation Design preview"]',
+            )
+            await expect(orgIframe).toBeVisible({ timeout: 15_000 })
+            await expect(orgIframe).toHaveAttribute('sandbox', '')
+            await expect(
+                organizerPage
+                    .frameLocator('iframe[title="HTML Invitation Design preview"]')
+                    .getByRole('heading', { name: 'EIRMIS Verified HTML' }),
+            ).toBeVisible({ timeout: 10_000 })
+
+            await organizerPage.goto(
+                `/organizer/events/${pendingEventId}?tab=design`,
+            )
+            await expect(
+                organizerPage.getByText(/preview becomes available once structural validation/i),
+            ).toBeVisible({ timeout: 15_000 })
+            await expect(
+                organizerPage.locator('iframe[title="HTML Invitation Design preview"]'),
+            ).toHaveCount(0)
+
+            // 6. Invited guest InvitationDetailPage renders passed HTML Invitation Design in sandboxed iframe (#281)
+            const guestStorageState = await createLocalRoleStorageState('guest')
+            guestContext = await browser.newContext({
+                baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000',
+                storageState: guestStorageState,
+            })
+            const guestPage = await guestContext.newPage()
+            await guestPage.goto(`/guest/invitations/${passedInvitationId}`)
+            const guestIframe = guestPage.locator(
+                'iframe[title*="HTML Invitation Design"]',
+            )
+            await expect(guestIframe).toBeVisible({ timeout: 15_000 })
+            await expect(guestIframe).toHaveAttribute('sandbox', '')
+            await expect(
+                guestPage
+                    .frameLocator('iframe[title*="HTML Invitation Design"]')
+                    .getByRole('heading', { name: 'EIRMIS Verified HTML' }),
+            ).toBeVisible({ timeout: 10_000 })
+
+            await guestPage.goto(`/guest/invitations/${pendingInvitationId}`)
+            await expect(
+                guestPage.getByRole('heading', { name: /Your RSVP/i }),
+            ).toBeVisible({ timeout: 15_000 })
+            await expect(
+                guestPage.locator('iframe[title*="HTML Invitation Design"]'),
+            ).toHaveCount(0)
         } finally {
+            await guestContext?.close()
             await service.storage
                 .from('invitation-html')
                 .remove([passedPath, pendingPath])

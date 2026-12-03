@@ -31,6 +31,8 @@ export const qk = {
     getInvitationDesignPrefix: () => ['getInvitationDesign'] as const,
     getInvitationDesign: (eventId: string) =>
         ['getInvitationDesign', eventId] as const,
+    invitationHtmlSignedUrl: (storagePath: string) =>
+        ['invitationHtmlSignedUrl', storagePath] as const,
     listInvitationImagesPrefix: () => ['listInvitationImages'] as const,
     listInvitationImages: (
         eventId: string,
