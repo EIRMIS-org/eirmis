@@ -1,6 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { test, expect } from './fixtures.js'
-import { getSupabaseConfig } from './helpers/auth.js'
+import {
+    createLocalRoleStorageState,
+    getSupabaseConfig,
+} from './helpers/auth.js'
 import { createServiceClient } from './helpers/db.js'
 
 const SEEDED_EVENT_1_ID = '55555555-5555-5555-5555-555555555551'
@@ -332,8 +335,8 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
     })
 
     test('invitation-html signed URLs succeed for authorized roles on passed HTML and fail closed otherwise', async ({
+        browser,
         organizerPage,
-        guestPage,
     }) => {
         const service = createServiceClient()
         const org1 = await createSignedInClient('organizer@example.com')
@@ -357,6 +360,8 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             .single()
         expect(guestLookupErr).toBeNull()
 
+        let guestContext: Awaited<ReturnType<typeof browser.newContext>> | null =
+            null
         try {
             // Create two isolated events owned by organizer 1
             const startsAt = new Date(Date.now() + 86_400_000 * 2).toISOString()
@@ -529,6 +534,12 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             ).toHaveCount(0)
 
             // 6. Invited guest InvitationDetailPage renders passed HTML Invitation Design in sandboxed iframe (#281)
+            const guestStorageState = await createLocalRoleStorageState('guest')
+            guestContext = await browser.newContext({
+                baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:3000',
+                storageState: guestStorageState,
+            })
+            const guestPage = await guestContext.newPage()
             await guestPage.goto(`/guest/invitations/${passedInvitationId}`)
             const guestIframe = guestPage.locator(
                 'iframe[title*="HTML Invitation Design"]',
@@ -549,6 +560,7 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
                 guestPage.locator('iframe[title*="HTML Invitation Design"]'),
             ).toHaveCount(0)
         } finally {
+            await guestContext?.close()
             await service.storage
                 .from('invitation-html')
                 .remove([passedPath, pendingPath])
