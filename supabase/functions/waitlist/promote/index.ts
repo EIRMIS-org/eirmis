@@ -114,6 +114,20 @@ serve(async (req) => {
       actorId = user.id;
 
       try {
+        const { data: organizer, error: organizerError } = await serviceClient
+          .from("organizer_profiles")
+          .select("id")
+          .eq("id", user.id)
+          .eq("status", "active")
+          .maybeSingle();
+
+        if (organizerError) {
+          throw organizerError;
+        }
+        if (!organizer) {
+          return jsonResponse({ error: "Forbidden" }, 403);
+        }
+
         const { data: event, error: eventError } = await serviceClient
           .from("events")
           .select("id")

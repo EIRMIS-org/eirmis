@@ -45,7 +45,13 @@ const handler = createScanHandler({
       .eq("id", eventId).is("deleted_at", null).maybeSingle();
     if (eventError) throw eventError;
     if (!event) return null;
-    if (event.organizer_id === userId) return { actorType: "organizer", actorId: userId };
+    if (event.organizer_id === userId) {
+      const { data: organizer, error: organizerError } = await serviceClient
+        .from("organizer_profiles").select("id").eq("id", userId)
+        .eq("status", "active").maybeSingle();
+      if (organizerError) throw organizerError;
+      if (organizer) return { actorType: "organizer", actorId: userId };
+    }
 
     const { data: assignment, error: assignmentError } = await serviceClient
       .from("checkin_assignments").select("id").eq("event_id", eventId)
