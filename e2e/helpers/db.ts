@@ -1,152 +1,175 @@
-import { LOCAL_SUPABASE_FALLBACK, resolveAllowedUrl } from './env.js'
+import { execSync } from 'node:child_process'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { getSupabaseConfig } from './auth.js'
 
-function getServiceConfig(): { url: URL; key: string } {
-    const url = resolveAllowedUrl(
-        process.env.SUPABASE_URL ?? process.env.API_URL ?? LOCAL_SUPABASE_FALLBACK,
-        'SUPABASE_URL',
+let cachedServiceRoleKey: string | null = null
+
+function parseEnvLines(output: string): Record<string, string> {
+    return Object.fromEntries(
+        output.split(/\r?\n/).flatMap((line) => {
+            const match = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(
+                line,
+            )
+            return match
+                ? [[match[1], match[2].replace(/^['"]|['"]$/g, '')]]
+                : []
+        }),
     )
-    const key = process.env.SERVICE_ROLE_KEY
-    if (!key) {
-        throw new Error('Missing SERVICE_ROLE_KEY; see `npx supabase status -o env`.')
-    }
-    return { url, key }
-}
-
-function buildUrl(table: string, filters: Record<string, string>): URL {
-    const { url } = getServiceConfig()
-    const target = new URL(`/rest/v1/${table}`, url)
-    for (const [column, value] of Object.entries(filters)) {
-        target.searchParams.set(column, value) // e.g. { slug: 'eq.my-slug' }
-    }
-    return target
-}
-
-/** Service-role read; bypasses RLS, so use it only for assertions and cleanup. */
-export async function dbSelect<T>(
-    table: string,
-    filters: Record<string, string>,
-): Promise<T[]> {
-    const { key } = getServiceConfig()
-    const response = await fetch(buildUrl(table, filters), {
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-    })
-    if (!response.ok) {
-        throw new Error(`DB read of ${table} failed with HTTP ${response.status}.`)
-    }
-    return (await response.json()) as T[]
-}
-
-/** Service-role delete, for deterministic cleanup. */
-export async function dbDelete(
-    table: string,
-    filters: Record<string, string>,
-): Promise<void> {
-    const { key } = getServiceConfig()
-    const response = await fetch(buildUrl(table, filters), {
-        method: 'DELETE',
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-    })
-    if (!response.ok) {
-        throw new Error(
-            `DB cleanup of ${table} failed with HTTP ${response.status}: ${await response.text()}`,
-        )
-    }
-}
-/** Service-role insert; returns the created row. For fixtures only. */
-export async function dbInsert<T = Record<string, unknown>>(
-    table: string,
-    row: Record<string, unknown>,
-): Promise<T> {
-    const { url, key } = getServiceConfig()
-    const response = await fetch(new URL(`/rest/v1/${table}`, url), {
-        method: 'POST',
-        headers: {
-            apikey: key,
-            Authorization: `Bearer ${key}`,
-            'Content-Type': 'application/json',
-            Prefer: 'return=representation',
-        },
-        body: JSON.stringify(row),
-    })
-    if (!response.ok) {
-        throw new Error(
-            `DB insert into ${table} failed with HTTP ${response.status}: ${await response.text()}`,
-        )
-    }
-    const rows = (await response.json()) as T[]
-    return rows[0]
 }
 
 /**
- * Deletes one test event and everything hanging off it, children first.
- * A failing delete is reported with its real reason but does not stop the
- * remaining deletes, so one stuck table never leaves the rest behind.
+ * Resolves the local Supabase service-role key from env vars or `supabase status -o env`.
+ * CI deliberately omits SERVICE_ROLE_KEY from GITHUB_ENV, so falling back to the local CLI
+ * keeps service-role fixture setup and cleanup working both locally and in CI.
  */
-export async function cleanupEventBySlug(slug: string): Promise<void> {
-    const [event] = await dbSelect<{ id: string }>('events', {
-        slug: `eq.${slug}`,
-        select: 'id',
+export function readServiceRoleKey(): string {
+    const direct =
+        process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY
+    if (direct) return direct
+    if (cachedServiceRoleKey) return cachedServiceRoleKey
+
+    let stdout: string
+    try {
+        stdout = execSync('supabase status -o env', {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            timeout: 30_000,
+        })
+    } catch {
+        throw new Error(
+            'Missing local Supabase service-role key; run `supabase start` or set SERVICE_ROLE_KEY.',
+        )
+    }
+
+    const parsed = parseEnvLines(stdout)
+    const key = parsed.SERVICE_ROLE_KEY ?? parsed.SECRET_KEY
+    if (!key) {
+        throw new Error(
+            'Local Supabase service-role key was not found in `supabase status -o env`.',
+        )
+    }
+    cachedServiceRoleKey = key
+    return key
+}
+
+/** Creates a service-role Supabase client for E2E fixture setup, assertions, and cleanup. */
+export function createServiceClient(): SupabaseClient {
+    const { supabaseURL } = getSupabaseConfig()
+    return createClient(supabaseURL.origin, readServiceRoleKey(), {
+        auth: { persistSession: false, autoRefreshToken: false },
     })
-    if (!event) return
+}
+
+export interface CreateE2EUserOptions {
+    email: string
+    password: string
+    role: 'organizer' | 'guest' | 'staff' | 'admin'
+    fullName: string
+}
+
+/** Creates a confirmed Supabase Auth user for isolated E2E tests. */
+export async function createE2EAuthUser(
+    service: SupabaseClient,
+    options: CreateE2EUserOptions,
+): Promise<string> {
+    const { data, error } = await service.auth.admin.createUser({
+        email: options.email,
+        password: options.password,
+        email_confirm: true,
+        user_metadata: { role: options.role, full_name: options.fullName },
+    })
+    if (error || !data.user) {
+        throw new Error(
+            `Could not create E2E auth user ${options.email}: ${error?.message ?? 'missing user'}`,
+        )
+    }
+    return data.user.id
+}
+
+/**
+ * Deletes one test event and its child records in FK-safe order.
+ * Individual table errors are collected without aborting remaining deletes.
+ * Attendees are removed via invitation cascade because the DB trigger blocks
+ * deleting an accepted invitation's primary attendee directly.
+ */
+export async function cleanupEventById(
+    service: SupabaseClient,
+    eventId: string,
+): Promise<void> {
+    if (!eventId) return
 
     const failures: string[] = []
-    const attempt = async (run: () => Promise<void>) => {
-        try {
-            await run()
-        } catch (error) {
-            failures.push(error instanceof Error ? error.message : String(error))
+    const attempt = async (
+        label: string,
+        run: () => PromiseLike<{ error: { message: string } | null }>,
+    ) => {
+        const { error } = await run()
+        if (error) {
+            failures.push(`${label}: ${error.message}`)
         }
     }
 
-    const invitations = await dbSelect<{ id: string }>('invitations', {
-        event_id: `eq.${event.id}`,
-        select: 'id',
-    })
-    const invitationFilter = `in.(${invitations.map((i) => i.id).join(',')})`
+    const { data: invitations } = await service
+        .from('invitations')
+        .select('id')
+        .eq('event_id', eventId)
 
-    let attendeeIds: string[] = []
-    let requestIds: string[] = []
-    if (invitations.length > 0) {
-        attendeeIds = (
-            await dbSelect<{ id: string }>('attendees', {
-                invitation_id: invitationFilter,
-                select: 'id',
-            })
-        ).map((a) => a.id)
-        requestIds = (
-            await dbSelect<{ id: string }>('headcount_increase_requests', {
-                invitation_id: invitationFilter,
-                select: 'id',
-            })
-        ).map((r) => r.id)
-    }
-
-    // Audit rows first, the same order the other E2E specs use
-    const entityIds = [event.id, ...attendeeIds, ...requestIds]
-    await attempt(() =>
-        dbDelete('audit_log_entries', {
-            entity_id: `in.(${entityIds.join(',')})`,
-        }),
+    const invitationIds = (invitations ?? []).map((row) => row.id as string)
+    await attempt('audit_log_entries', () =>
+        service.from('audit_log_entries').delete().eq('event_id', eventId),
     )
-
-    // Attendees are not deleted directly: the database refuses to delete an
-    // accepted invitation's primary attendee on its own. They are removed
-    // together with their invitation below.
-    if (invitations.length > 0) {
-        await attempt(() =>
-            dbDelete('headcount_increase_requests', {
-                invitation_id: invitationFilter,
-            }),
+    if (invitationIds.length > 0) {
+        await attempt('headcount_increase_requests', () =>
+            service
+                .from('headcount_increase_requests')
+                .delete()
+                .in('invitation_id', invitationIds),
         )
     }
-    await attempt(() => dbDelete('email_logs', { event_id: `eq.${event.id}` }))
-    await attempt(() =>
-        dbDelete('checkin_assignments', { event_id: `eq.${event.id}` }),
+
+    await attempt('email_logs', () =>
+        service.from('email_logs').delete().eq('event_id', eventId),
     )
-    await attempt(() => dbDelete('invitations', { event_id: `eq.${event.id}` }))
-    await attempt(() => dbDelete('events', { id: `eq.${event.id}` }))
+    await attempt('checkin_assignments', () =>
+        service.from('checkin_assignments').delete().eq('event_id', eventId),
+    )
+    await attempt('invitations', () =>
+        service.from('invitations').delete().eq('event_id', eventId),
+    )
+    await attempt('events', () =>
+        service.from('events').delete().eq('id', eventId),
+    )
 
     for (const failure of failures) {
         console.warn(`[e2e cleanup] ${failure}`)
+    }
+}
+
+/** Looks up a test event by slug and deletes it along with all child records. */
+export async function cleanupEventBySlug(
+    service: SupabaseClient,
+    slug: string,
+): Promise<void> {
+    const { data: event } = await service
+        .from('events')
+        .select('id')
+        .eq('slug', slug)
+        .maybeSingle()
+
+    if (!event?.id) return
+    await cleanupEventById(service, event.id as string)
+}
+
+/** Removes synthetic organizer/guest rows and auth users created during an E2E test. */
+export async function cleanupAuthUsers(
+    service: SupabaseClient,
+    userIds: readonly string[],
+): Promise<void> {
+    if (userIds.length === 0) return
+
+    await service.from('organizer_profiles').delete().in('id', [...userIds])
+    await service.from('guests').delete().in('auth_user_id', [...userIds])
+    for (const userId of userIds) {
+        await service.auth.admin.deleteUser(userId)
     }
 }
