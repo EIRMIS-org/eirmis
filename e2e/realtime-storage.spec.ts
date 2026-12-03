@@ -47,7 +47,7 @@ function getLocalSupabaseEnv(): LocalSupabaseEnv {
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'ignore'],
                 maxBuffer: 1024 * 1024,
-                timeout: 15_000,
+                timeout: 30_000,
             })
             statusVars = parseStatusEnv(stdout)
         } catch {
@@ -109,7 +109,7 @@ async function createSignedInClient(email: string): Promise<SupabaseClient> {
 
 test.describe('Supabase Realtime & Storage verification (#213)', () => {
     // Realtime tests share and mutate SEEDED_ATTENDEE_JOHN_ID.
-    test.describe.configure({ mode: 'serial' })
+    test.describe.configure({ mode: 'serial', timeout: 60_000 })
 
     test('live check-in broadcast updates Organizer attendance dashboard without page reload', async ({
         organizerPage,

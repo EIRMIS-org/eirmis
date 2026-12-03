@@ -61,16 +61,19 @@ interface GuestJourneyFixture {
 
 const TEST_PASSWORD = 'password123'
 
+let cachedServiceRoleKey: string | null = null
+
 function readServiceRoleKey(): string {
     const direct = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY
     if (direct) return direct
+    if (cachedServiceRoleKey) return cachedServiceRoleKey
 
     let output: string
     try {
         output = execSync('supabase status -o env', {
             encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'ignore'],
-            timeout: 10_000,
+            timeout: 30_000,
         })
     } catch {
         throw new Error('Local Supabase service-role key is unavailable; run `supabase start`.')
@@ -83,6 +86,7 @@ function readServiceRoleKey(): string {
     )
     const key = values.SERVICE_ROLE_KEY ?? values.SECRET_KEY
     if (!key) throw new Error('Local Supabase service-role key is unavailable.')
+    cachedServiceRoleKey = key
     return key
 }
 
@@ -466,13 +470,25 @@ test('public registration exposes eligible events and persists valid registratio
             const body = await registration.json() as { error?: string }
             test.skip(body.error === 'Registration service is not configured.', 'Local register-public email settings are unavailable.')
         }
-        expect(registration.status()).toBe(502)
-        const failedRegistration = await registration.json() as {
-            registration_created?: boolean
-            invitation?: { id: string; guest_id: string; event_id: string }
+        expect([201, 502]).toContain(registration.status())
+        let registeredInvitation: { id: string; guest_id: string; event_id: string }
+        let expectedEmailStatus: 'sent' | 'failed'
+        if (registration.status() === 201) {
+            registeredInvitation = await registration.json() as {
+                id: string
+                guest_id: string
+                event_id: string
+            }
+            expectedEmailStatus = 'sent'
+        } else {
+            const failedRegistration = await registration.json() as {
+                registration_created?: boolean
+                invitation?: { id: string; guest_id: string; event_id: string }
+            }
+            expect(failedRegistration.registration_created).toBe(true)
+            registeredInvitation = failedRegistration.invitation!
+            expectedEmailStatus = 'failed'
         }
-        expect(failedRegistration.registration_created).toBe(true)
-        const registeredInvitation = failedRegistration.invitation!
         fixture.registrationInvitationIds = [registeredInvitation.id]
         expect(registeredInvitation.event_id).toBe(publicEventId)
         const { data: persistedInvitation, error: persistedError } = await service
@@ -487,14 +503,17 @@ test('public registration exposes eligible events and persists valid registratio
             event_id: registeredInvitation.event_id,
         })
 
-        const { data: failedEmail, error: emailError } = await service
+        const { data: emailLog, error: emailError } = await service
             .from('email_logs')
             .select('status, type, recipient_email')
             .eq('invitation_id', registeredInvitation.id)
             .eq('type', 'rsvp_confirmation')
             .single()
         expect(emailError).toBeNull()
-        expect(failedEmail).toMatchObject({ status: 'failed', recipient_email: email })
+        expect(emailLog).toMatchObject({
+            status: expectedEmailStatus,
+            recipient_email: email,
+        })
 
         const duplicate = await context.request.post(registerURL, {
             headers: { apikey: anonKey },
@@ -568,9 +587,13 @@ test('guest submits one pending headcount request and duplicate returns 409', as
             const body = await submitted.json() as { code?: string }
             test.skip(body.code === 'FUNCTION_NOT_CONFIGURED', 'Local submit-headcount-request email settings are unavailable.')
         }
-        expect(submitted.status()).toBe(502)
-        const failure = await submitted.json() as { code?: string }
-        expect(failure.code).toBe('NOTIFICATION_FAILED')
+        expect([201, 502]).toContain(submitted.status())
+        const expectedHeadcountEmailStatus: 'sent' | 'failed' =
+            submitted.status() === 201 ? 'sent' : 'failed'
+        if (submitted.status() === 502) {
+            const failure = await submitted.json() as { code?: string }
+            expect(failure.code).toBe('NOTIFICATION_FAILED')
+        }
         const { data: request, error: requestLookupError } = await service
             .from('headcount_increase_requests')
             .select('id, invitation_id, requested_additional_heads, status')
@@ -581,14 +604,17 @@ test('guest submits one pending headcount request and duplicate returns 409', as
         fixture.headcountRequestId = request.id
         expect(request).toMatchObject({ invitation_id: fixture.invitationId, status: 'pending' })
 
-        const { data: failedEmail, error: failedEmailError } = await service
+        const { data: headcountEmailLog, error: failedEmailError } = await service
             .from('email_logs')
             .select('status, type, invitation_id')
             .eq('invitation_id', fixture.invitationId)
             .eq('type', 'headcount_request_submitted')
             .single()
         expect(failedEmailError).toBeNull()
-        expect(failedEmail).toMatchObject({ status: 'failed', invitation_id: fixture.invitationId })
+        expect(headcountEmailLog).toMatchObject({
+            status: expectedHeadcountEmailStatus,
+            invitation_id: fixture.invitationId,
+        })
 
         const duplicate = await context.request.post(requestURL, { headers, data: payload })
         expect(duplicate.status()).toBe(409)

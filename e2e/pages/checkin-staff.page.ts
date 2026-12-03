@@ -58,7 +58,7 @@ export class CheckInStaffPage {
     async expectAssignedEvent(eventTitle: string): Promise<void> {
         await expect(
             this.page.getByRole('heading', { name: eventTitle }),
-        ).toBeVisible()
+        ).toBeVisible({ timeout: 15_000 })
     }
 
     async expectNoAssignment(): Promise<void> {

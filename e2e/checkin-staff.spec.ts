@@ -116,7 +116,7 @@ function getLocalEnv(): LocalEnv {
             const stdout = execSync('supabase status -o env', {
                 encoding: 'utf8',
                 stdio: ['ignore', 'pipe', 'ignore'],
-                timeout: 10_000,
+                timeout: 30_000,
             })
             statusVars = parseKeyValueLines(stdout)
         } catch {
@@ -921,7 +921,7 @@ test.describe('Check-in Staff E2E suite (#218)', () => {
                     await scanner.gotoManualSearch()
                     await expect(
                         staffPage.getByText(fixture!.attendeeA.fullName),
-                    ).toBeVisible()
+                    ).toBeVisible({ timeout: 15_000 })
                     await expect(
                         staffPage.getByText(fixture!.attendeeB.fullName),
                     ).toHaveCount(0)

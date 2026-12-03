@@ -172,4 +172,31 @@ export class MailpitHelper {
             `No new magic-link email for ${recipient} arrived in Mailpit within ${timeoutMs}ms.`,
         )
     }
+
+    /** Deletes Mailpit messages for a synthetic recipient received after a checkpoint. */
+    async deleteMessagesAfter(options: {
+        recipient: string
+        after: MailpitCheckpoint
+    }): Promise<void> {
+        const messages = await this.listMessages()
+        const idsToDelete = messages
+            .filter(
+                (summary) =>
+                    !options.after.messageIds.has(summary.ID) &&
+                    includesRecipient(summary, options.recipient),
+            )
+            .map((summary) => summary.ID)
+
+        if (idsToDelete.length === 0) return
+
+        const url = new URL('/api/v1/messages', this.baseURL)
+        const response = await this.request.delete(url.toString(), {
+            data: { IDs: idsToDelete },
+        })
+        if (!response.ok()) {
+            throw new Error(
+                `Mailpit cleanup failed with HTTP ${response.status()}.`,
+            )
+        }
+    }
 }
