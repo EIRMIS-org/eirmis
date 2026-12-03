@@ -29,7 +29,9 @@ LOOSE_MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".webm", ".mp4"}
 SENSITIVE_KEY = re.compile(
     r"authorization|proxy-authorization|cookie|set-cookie|api[_-]?key|"
     r"access[_-]?token|refresh[_-]?token|token[_-]?hash|token|service[_-]?role|"
-    r"auth[-_]?token|magic[-_]?link|secret",
+    r"auth[-_]?token|magic[-_]?link|secret|"
+    r"email[_-]?otp|otp|one[_-]?time[_-]?(?:code|passcode|password)|"
+    r"verification[_-]?code|passcode",
     re.IGNORECASE,
 )
 EMAIL = re.compile(
@@ -39,14 +41,20 @@ JWT = re.compile(
     r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
     r"(?![A-Za-z0-9_-])"
 )
+SB_SECRET = re.compile(r"(?<![A-Za-z0-9_-])sb_secret_[A-Za-z0-9_-]+")
+OTP_PROSE = re.compile(
+    r"(?i)(\b(?:one[- ]time\s+(?:code|passcode|password)|email\s+otp|otp|"
+    r"verification\s+code|login\s+code|sign[- ]?in\s+code|"
+    r"enter\s+(?:this\s+|the\s+)?code|code\s*(?:is|:))\D{0,24})(\d{6,8})\b"
+)
 MAGIC_LINK = re.compile(
     r"(?i)https?://[^\s\"'<>]*(?:/auth/v1/(?:verify|magiclink|magic-link)|"
     r"[?&]type=magiclink)[^\s\"'<>]*"
 )
 BEARER = re.compile(r"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]+")
 QUERY_SECRET = re.compile(
-    r"(?i)([?&](?:access_token|refresh_token|token_hash|token|key|code|"
-    r"apikey|api_key)=)[^&#\s\"'<>]+"
+    r"(?i)([?&](?:access_token|refresh_token|token_hash|token|key|code|otp|"
+    r"email_otp|apikey|api_key)=)[^&#\s\"'<>]+"
 )
 HEADER = re.compile(
     r"(?im)(^|\r?\n)(\s*(?:authorization|proxy-authorization|cookie|"
@@ -55,7 +63,9 @@ HEADER = re.compile(
 KEY_VALUE = re.compile(
     r"""(?i)(["']?(?:authorization|proxy-authorization|cookie|set-cookie|"""
     r"""apikey|api[_-]?key|access[_-]?token|refresh[_-]?token|token_hash|token|"""
-    r"""service[_-]?role|auth[-_]?token|magic[-_]?link|secret)["']?\s*[:=]\s*)"""
+    r"""service[_-]?role|auth[-_]?token|magic[-_]?link|secret|"""
+    r"""email[_-]?otp|otp|one[_-]?time[_-]?(?:code|passcode|password)|"""
+    r"""verification[_-]?code|passcode)["']?\s*[:=]\s*)"""
     r"""(["']?)([^\s"'`,;&}]+)(["']?)"""
 )
 
@@ -64,6 +74,8 @@ def redact_text(value):
     value = MAGIC_LINK.sub("[REDACTED_MAGIC_LINK]", value)
     value = EMAIL.sub("[REDACTED_EMAIL]", value)
     value = JWT.sub("[REDACTED_JWT]", value)
+    value = SB_SECRET.sub("[REDACTED_SB_SECRET]", value)
+    value = OTP_PROSE.sub(r"\1[REDACTED_OTP]", value)
     value = BEARER.sub(r"\1[REDACTED]", value)
     value = QUERY_SECRET.sub(r"\1[REDACTED]", value)
     value = HEADER.sub(r"\1\2[REDACTED]", value)
@@ -213,11 +225,13 @@ def scrub_zip_bytes(content, label, depth=0):
                 entry = scrub_zip_bytes(entry, f"{label}!{info.filename}", depth + 1)
             else:
                 text = decode_text_entry(info.filename, entry)
-                if text is not None:
-                    text = scrub_structured_text(
-                        text, Path(info.filename).suffix.lower()
-                    )
-                    entry = text.encode("utf-8")
+                if text is None:
+                    # Fail closed: drop undecodable binary/opaque entries instead of uploading raw bytes.
+                    continue
+                text = scrub_structured_text(
+                    text, Path(info.filename).suffix.lower()
+                )
+                entry = text.encode("utf-8")
             entries.append((info, entry))
 
         output = io.BytesIO()
@@ -312,10 +326,16 @@ def run_self_test():
     fake_jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmYWtlIn0.signature"
     fake_email = "seeded.user@example.test"
     fake_token = "fake_sensitive_token_123"
+    fake_sb_secret = "sb_secret_fake_local_key_9876543210"
+    fake_otp = "847291"
+    fake_binary_marker = b"\x00\xffOPAQUE_UNDECODABLE_SECRET\x00"
     sensitive_text = (
         f"jwt={fake_jwt}\nemail={fake_email}\naccess_token={fake_token}\n"
         f"Authorization: Bearer {fake_token}\nCookie: session={fake_token}\n"
         f"apikey: {fake_token}\n"
+        f"service={fake_sb_secret}\n"
+        f"Enter the verification code: {fake_otp}\n"
+        f"email_otp={fake_otp}\n"
         f"link=https://example.test/auth/v1/verify?token={fake_token}"
         f"&type=magiclink&email={fake_email}\n"
     )
@@ -323,7 +343,12 @@ def run_self_test():
         {
             "type": "resource",
             "url": f"https://example.test/?access_token={fake_token}",
-            "user": {"email": fake_email, "jwt": fake_jwt},
+            "user": {
+                "email": fake_email,
+                "jwt": fake_jwt,
+                "email_otp": fake_otp,
+                "key": fake_sb_secret,
+            },
         }
     )
     nested_zip = make_zip(
@@ -334,6 +359,7 @@ def run_self_test():
             ("trace.trace", (trace_event + "\n").encode("utf-8")),
             ("resources/request.network", sensitive_text.encode("utf-8")),
             ("resources/nested.zip", nested_zip),
+            ("resources/opaque.bin", fake_binary_marker),
             ("test-failed-1.png", b"\x89PNG\r\n\x1a\nfake screenshot"),
             ("resources/video", b"\x1a\x45\xdf\xa3fake video"),
         ]
@@ -351,7 +377,13 @@ def run_self_test():
         text_file.write_text(sensitive_text, encoding="utf-8")
         report_file.write_text(
             json.dumps(
-                {"user": {"email": fake_email}, "token": fake_token, "jwt": fake_jwt}
+                {
+                    "user": {"email": fake_email},
+                    "token": fake_token,
+                    "jwt": fake_jwt,
+                    "sb_key": fake_sb_secret,
+                    "otp": fake_otp,
+                }
             ),
             encoding="utf-8",
         )
@@ -366,15 +398,18 @@ def run_self_test():
         archive_content, media = collect_archive_content(trace_file.read_bytes())
         outputs.extend(archive_content)
         combined = b"\n".join(outputs)
-        for forbidden in (fake_jwt, fake_email, fake_token):
+        for forbidden in (fake_jwt, fake_email, fake_token, fake_sb_secret, fake_otp):
             if forbidden.encode("utf-8") in combined:
                 raise AssertionError(f"Sensitive test value survived: {forbidden}")
+        if fake_binary_marker in combined or b"OPAQUE_UNDECODABLE_SECRET" in combined:
+            raise AssertionError("Undecodable binary trace entry survived sanitizing")
         if media:
             raise AssertionError(f"Media entries survived sanitizing: {media}")
 
     print(
         "Self-test passed: text, trace archive, and nested archive contain no "
-        "seeded JWT, email, or token; loose and archived image/video entries dropped."
+        "seeded JWT, email, token, sb_secret_, or OTP; undecodable binary and "
+        "loose/archived media entries dropped."
     )
 
 

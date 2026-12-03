@@ -162,7 +162,7 @@ export default defineConfig({
     testDir: './e2e',
     globalSetup: './e2e/global-setup.ts',
     fullyParallel: true,
-    retries: process.env.CI ? 2 : 0,
+    retries: 0,
     reporter: process.env.CI
         ? [['github'], ['json', { outputFile: 'test-results/report.json' }]]
         : [['list'], ['json', { outputFile: 'test-results/report.json' }]],

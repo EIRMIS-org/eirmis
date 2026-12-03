@@ -318,6 +318,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Self-test Playwright artifact sanitizer
+        run: python3 e2e/scripts/sanitize-artifacts.py --self-test
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

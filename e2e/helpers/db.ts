@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { getSupabaseConfig } from './auth.js'
+import { isLoopbackHost } from './env.js'
 
 let cachedServiceRoleKey: string | null = null
 
@@ -52,9 +53,21 @@ export function readServiceRoleKey(): string {
     return key
 }
 
-/** Creates a service-role Supabase client for E2E fixture setup, assertions, and cleanup. */
+/**
+ * Creates a service-role Supabase client for E2E fixture setup, assertions, and cleanup.
+ * Always refuses non-loopback URLs (even when E2E_ALLOW_REMOTE=1) so a misconfigured
+ * local run can never mutate a hosted Supabase project with service-role privileges.
+ */
 export function createServiceClient(): SupabaseClient {
     const { supabaseURL } = getSupabaseConfig()
+    if (
+        supabaseURL.protocol !== 'http:' ||
+        !isLoopbackHost(supabaseURL.hostname)
+    ) {
+        throw new Error(
+            `createServiceClient() refuses non-loopback Supabase URLs (received ${supabaseURL.origin}), even when E2E_ALLOW_REMOTE=1.`,
+        )
+    }
     return createClient(supabaseURL.origin, readServiceRoleKey(), {
         auth: { persistSession: false, autoRefreshToken: false },
     })

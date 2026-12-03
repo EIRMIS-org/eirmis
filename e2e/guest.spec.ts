@@ -1,13 +1,12 @@
 import { expect, test } from './fixtures.js'
-import { execSync } from 'node:child_process'
 import { randomUUID, webcrypto } from 'node:crypto'
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import {
     createStorageStateForCredentials,
     formatOtpErrorDetails,
-    getSupabaseConfig,
     SEEDED_USERS,
 } from './helpers/auth.js'
+import { createServiceClient } from './helpers/db.js'
 import { GuestPage } from './pages/guest.page.js'
 
 const SEEDED_GUEST_EMAIL = 'guest@example.com'
@@ -60,42 +59,6 @@ interface GuestJourneyFixture {
 }
 
 const TEST_PASSWORD = 'password123'
-
-let cachedServiceRoleKey: string | null = null
-
-function readServiceRoleKey(): string {
-    const direct = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY
-    if (direct) return direct
-    if (cachedServiceRoleKey) return cachedServiceRoleKey
-
-    let output: string
-    try {
-        output = execSync('supabase status -o env', {
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'ignore'],
-            timeout: 30_000,
-        })
-    } catch {
-        throw new Error('Local Supabase service-role key is unavailable; run `supabase start`.')
-    }
-    const values = Object.fromEntries(
-        output.split(/\r?\n/).flatMap((line) => {
-            const match = /^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line)
-            return match ? [[match[1], match[2].replace(/^['"]|['"]$/g, '')]] : []
-        }),
-    )
-    const key = values.SERVICE_ROLE_KEY ?? values.SECRET_KEY
-    if (!key) throw new Error('Local Supabase service-role key is unavailable.')
-    cachedServiceRoleKey = key
-    return key
-}
-
-function createServiceClient(): SupabaseClient {
-    const { supabaseURL } = getSupabaseConfig()
-    return createClient(supabaseURL.origin, readServiceRoleKey(), {
-        auth: { persistSession: false, autoRefreshToken: false },
-    })
-}
 
 async function createAuthGuest(
     service: SupabaseClient,

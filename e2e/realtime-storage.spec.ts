@@ -1,6 +1,7 @@
-import { execSync } from 'node:child_process'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { test, expect } from './fixtures.js'
+import { getSupabaseConfig } from './helpers/auth.js'
+import { createServiceClient } from './helpers/db.js'
 
 const SEEDED_EVENT_1_ID = '55555555-5555-5555-5555-555555555551'
 const SEEDED_ATTENDEE_JOHN_ID = '77777777-7777-7777-7777-777777777773'
@@ -15,82 +16,9 @@ const ONE_BY_ONE_PNG = Buffer.from(
     'base64',
 )
 
-interface LocalSupabaseEnv {
-    url: string
-    anonKey: string
-    serviceRoleKey: string
-}
-
-let cachedEnv: LocalSupabaseEnv | null = null
-
-function parseStatusEnv(stdout: string): Record<string, string> {
-    const out: Record<string, string> = {}
-    for (const line of stdout.split(/\r?\n/)) {
-        const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim())
-        if (!match) continue
-        const [, key, rawValue] = match
-        out[key] = rawValue.replace(/^["']|["']$/g, '')
-    }
-    return out
-}
-
-function getLocalSupabaseEnv(): LocalSupabaseEnv {
-    if (cachedEnv) return cachedEnv
-
-    let statusVars: Record<string, string> = {}
-    if (
-        !process.env.SUPABASE_SERVICE_ROLE_KEY &&
-        !process.env.SERVICE_ROLE_KEY
-    ) {
-        try {
-            const stdout = execSync('supabase status -o env', {
-                encoding: 'utf8',
-                stdio: ['ignore', 'pipe', 'ignore'],
-                maxBuffer: 1024 * 1024,
-                timeout: 30_000,
-            })
-            statusVars = parseStatusEnv(stdout)
-        } catch {
-            // Fall through to validation error below.
-        }
-    }
-
-    const url =
-        process.env.SUPABASE_URL ??
-        process.env.API_URL ??
-        statusVars.API_URL ??
-        'http://127.0.0.1:54321'
-    const anonKey =
-        process.env.SUPABASE_ANON_KEY ??
-        process.env.ANON_KEY ??
-        statusVars.ANON_KEY ??
-        ''
-    const serviceRoleKey =
-        process.env.SUPABASE_SERVICE_ROLE_KEY ??
-        process.env.SERVICE_ROLE_KEY ??
-        statusVars.SERVICE_ROLE_KEY ??
-        ''
-
-    if (!anonKey || !serviceRoleKey) {
-        throw new Error(
-            'Missing local Supabase ANON_KEY or SERVICE_ROLE_KEY. Run `supabase start` first.',
-        )
-    }
-
-    cachedEnv = { url, anonKey, serviceRoleKey }
-    return cachedEnv
-}
-
-function createServiceClient(): SupabaseClient {
-    const { url, serviceRoleKey } = getLocalSupabaseEnv()
-    return createClient(url, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-    })
-}
-
 function createAnonClient(): SupabaseClient {
-    const { url, anonKey } = getLocalSupabaseEnv()
-    return createClient(url, anonKey, {
+    const { supabaseURL, anonKey } = getSupabaseConfig()
+    return createClient(supabaseURL.origin, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
     })
 }
@@ -142,8 +70,12 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             const johnRow = organizerPage.locator('tr', { hasText: 'John Doe' })
             await expect(johnRow).toContainText('Not checked in')
 
-            // Allow private Realtime channel subscription to settle
-            await organizerPage.waitForTimeout(1000)
+            // Wait for the private Realtime channel to report SUBSCRIBED before triggering check-in
+            await expect(checkedInCounter).toHaveAttribute(
+                'data-realtime-status',
+                'SUBSCRIBED',
+                { timeout: 10_000 },
+            )
 
             // Invoke the exact atomic RPC used by POST /functions/v1/checkin/scan
             const { data: rpcData, error: rpcError } = await service.rpc(
@@ -227,11 +159,20 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
                 })
             })
 
-            await new Promise<void>((resolve) => {
-                const timer = setTimeout(() => resolve(), 3_000)
+            await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(
+                    () =>
+                        reject(
+                            new Error(
+                                `org2 did not receive a terminal channel status (status=${org2Status})`,
+                            ),
+                        ),
+                    10_000,
+                )
                 ch2.subscribe((status) => {
                     org2Status = status
                     if (
+                        status === 'SUBSCRIBED' ||
                         status === 'CHANNEL_ERROR' ||
                         status === 'CLOSED' ||
                         status === 'TIMED_OUT'
@@ -243,7 +184,7 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             })
 
             expect(org1Status).toBe('SUBSCRIBED')
-            expect(org2Status).not.toBe('SUBSCRIBED')
+            expect(['CHANNEL_ERROR', 'CLOSED', 'TIMED_OUT']).toContain(org2Status)
 
             const { error: rpcError } = await service.rpc(
                 'record_attendee_check_in',
@@ -441,7 +382,8 @@ test.describe('Supabase Realtime & Storage verification (#213)', () => {
             expect(designErr).toBeNull()
 
             // 1. Direct unauthenticated access fails closed
-            const { url } = getLocalSupabaseEnv()
+            const { supabaseURL } = getSupabaseConfig()
+            const url = supabaseURL.origin
             const directPublicRes = await fetch(
                 `${url}/storage/v1/object/public/invitation-html/${passedPath}`,
             )

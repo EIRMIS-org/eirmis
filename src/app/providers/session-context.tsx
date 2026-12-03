@@ -407,6 +407,7 @@ function SupabaseSessionProvider({ children }: { children: ReactNode }) {
     }, [])
 
     const signOut = useCallback(async () => {
+        resolveSeqRef.current += 1
         inFlightHydrationRef.current = null
         lastHydratedRef.current = null
         setRole('public')

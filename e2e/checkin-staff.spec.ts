@@ -1,9 +1,8 @@
-import { execSync } from 'node:child_process'
 import { randomUUID, webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { Browser, Page } from '@playwright/test'
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { test, expect } from './fixtures.js'
 import {
     createStorageStateForCredentials,
@@ -11,6 +10,7 @@ import {
     SEEDED_USERS,
     signInWithPassword,
 } from './helpers/auth.js'
+import { createServiceClient } from './helpers/db.js'
 import { LOCAL_APP_FALLBACK } from './helpers/env.js'
 import { CheckInStaffPage } from './pages/checkin-staff.page.js'
 
@@ -21,7 +21,6 @@ const EXPIRED_AUTH_JWT =
 interface LocalEnv {
     url: string
     anonKey: string
-    serviceRoleKey: string
     qrSigningSecret: string
 }
 
@@ -107,51 +106,13 @@ function readLocalQrSigningSecret(): string {
 function getLocalEnv(): LocalEnv {
     if (cachedEnv) return cachedEnv
 
-    let statusVars: Record<string, string> = {}
-    if (
-        !process.env.SUPABASE_SERVICE_ROLE_KEY &&
-        !process.env.SERVICE_ROLE_KEY
-    ) {
-        try {
-            const stdout = execSync('supabase status -o env', {
-                encoding: 'utf8',
-                stdio: ['ignore', 'pipe', 'ignore'],
-                timeout: 30_000,
-            })
-            statusVars = parseKeyValueLines(stdout)
-        } catch {
-            // Fall through to validation error below.
-        }
-    }
-
     const { supabaseURL, anonKey } = getSupabaseConfig()
-    const serviceRoleKey =
-        process.env.SUPABASE_SERVICE_ROLE_KEY ??
-        process.env.SERVICE_ROLE_KEY ??
-        statusVars.SERVICE_ROLE_KEY ??
-        statusVars.SECRET_KEY ??
-        ''
-
-    if (!serviceRoleKey) {
-        throw new Error(
-            'Missing local Supabase SERVICE_ROLE_KEY. Run `supabase start` first.',
-        )
-    }
-
     cachedEnv = {
         url: supabaseURL.origin,
         anonKey,
-        serviceRoleKey,
         qrSigningSecret: readLocalQrSigningSecret(),
     }
     return cachedEnv
-}
-
-function createServiceClient(): SupabaseClient {
-    const { url, serviceRoleKey } = getLocalEnv()
-    return createClient(url, serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-    })
 }
 
 const textEncoder = new TextEncoder()

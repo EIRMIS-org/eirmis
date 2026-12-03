@@ -7,9 +7,9 @@
  * Organizer and Check-in Staff dashboards update immediately without reload.
  */
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { RealtimeChannel } from '@supabase/supabase-js'
+import type { REALTIME_SUBSCRIBE_STATES, RealtimeChannel } from '@supabase/supabase-js'
 import { eq } from '@/lib/api'
 import { qk } from '@/lib/api/query-keys'
 import { getSupabaseClient, hasSupabaseConfig, isMockMode } from '@/lib/supabase'
@@ -28,16 +28,27 @@ export interface AttendanceCheckInBroadcastPayload {
     total_checked_in: number
 }
 
+export type AttendanceRealtimeStatus =
+    | 'IDLE'
+    | `${REALTIME_SUBSCRIBE_STATES}`
+
 /**
  * Keeps attendance queries fresh via Supabase Realtime private broadcasts.
  * Safely no-ops when `eventId` is absent, in MSW mock mode, or when Supabase
  * env vars are unconfigured. Existing 30s polling remains as a fallback.
+ * Returns the latest channel subscription status (`IDLE`, `SUBSCRIBED`, etc.).
  */
-export function useAttendanceRealtime(eventId?: string): void {
+export function useAttendanceRealtime(eventId?: string): AttendanceRealtimeStatus {
     const queryClient = useQueryClient()
+    const [subscriptionState, setSubscriptionState] = useState<{
+        eventId: string | null
+        status: AttendanceRealtimeStatus
+    }>({ eventId: null, status: 'IDLE' })
+
+    const enabled = Boolean(eventId && !isMockMode() && hasSupabaseConfig())
 
     useEffect(() => {
-        if (!eventId || isMockMode() || !hasSupabaseConfig()) {
+        if (!enabled || !eventId) {
             return
         }
 
@@ -67,7 +78,11 @@ export function useAttendanceRealtime(eventId?: string): void {
                         queryKey: qk.listAttendeesPrefix(),
                     })
                 })
-                .subscribe()
+                .subscribe((nextStatus) => {
+                    if (!cancelled) {
+                        setSubscriptionState({ eventId, status: nextStatus })
+                    }
+                })
         }
 
         void subscribe()
@@ -78,5 +93,9 @@ export function useAttendanceRealtime(eventId?: string): void {
                 void supabase.removeChannel(channel)
             }
         }
-    }, [eventId, queryClient])
+    }, [enabled, eventId, queryClient])
+
+    return enabled && subscriptionState.eventId === eventId
+        ? subscriptionState.status
+        : 'IDLE'
 }
