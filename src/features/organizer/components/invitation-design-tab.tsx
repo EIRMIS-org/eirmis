@@ -126,7 +126,6 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   );
   const [galleryFileError, setGalleryFileError] = useState<string | null>(null);
   const [galleryInputKey, setGalleryInputKey] = useState(0);
-  const galleryValidationRequestIdRef = useRef(0);
 
   const [isAddImageOpen, setIsAddImageOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<InvitationImageRow | null>(
@@ -166,11 +165,32 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
   });
 
   const resetGalleryFileSelection = () => {
-    galleryValidationRequestIdRef.current += 1;
     setSelectedGalleryFile(null);
     setGalleryFileError(null);
     setGalleryInputKey((prev) => prev + 1);
   };
+
+  useEffect(() => {
+    if (
+      !selectedGalleryFile ||
+      validateInvitationDesignImageFile(selectedGalleryFile)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void validateInvitationDesignImageContent(selectedGalleryFile).then(
+      (contentError) => {
+        if (!cancelled) {
+          setGalleryFileError(contentError);
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGalleryFile]);
 
   const handleAddImageOpenChange = (open: boolean) => {
     setIsAddImageOpen(open);
@@ -181,7 +201,7 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
       });
       resetGalleryFileSelection();
     } else {
-      galleryValidationRequestIdRef.current += 1;
+      setSelectedGalleryFile(null);
     }
   };
 
@@ -642,25 +662,9 @@ export function InvitationDesignTab({ eventId }: InvitationDesignTabProps) {
                 }
                 onChange={(event) => {
                   const file = event.target.files?.[0] ?? null;
-                  const requestId = ++galleryValidationRequestIdRef.current;
                   setSelectedGalleryFile(file);
-                  if (!file) {
-                    setGalleryFileError(null);
-                    return;
-                  }
-                  const syncError = validateInvitationDesignImageFile(file);
-                  setGalleryFileError(syncError);
-                  if (syncError) {
-                    return;
-                  }
-                  void validateInvitationDesignImageContent(file).then(
-                    (contentError) => {
-                      if (
-                        galleryValidationRequestIdRef.current === requestId
-                      ) {
-                        setGalleryFileError(contentError);
-                      }
-                    },
+                  setGalleryFileError(
+                    file ? validateInvitationDesignImageFile(file) : null,
                   );
                 }}
               />
