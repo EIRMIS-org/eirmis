@@ -12,6 +12,7 @@ import {
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const cronSecret = Deno.env.get("CRON_SECRET")?.trim() || undefined;
 const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
 const resendFromEmail =
   Deno.env.get("RESEND_FROM_EMAIL") || "EIRMIS <noreply@eirmis.local>";
@@ -47,6 +48,7 @@ interface InvitationQueryRow {
 
 const handler = createDispatchHandler({
   serviceRoleKey,
+  cronSecret,
   appBaseUrl,
   now: () => new Date(),
 

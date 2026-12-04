@@ -121,6 +121,41 @@ describe("sendReminders dispatch handler", () => {
     expect(deps.fetchActiveSchedules).not.toHaveBeenCalled();
   });
 
+  it("accepts valid x-cron-secret when cronSecret is configured and rejects invalid values", async () => {
+    const handler = createDispatchHandler({ ...deps, cronSecret: "cron-shared-secret" });
+
+    const wrongCron = await handler(
+      new Request("http://localhost/functions/v1/reminders/dispatch", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer legacy-service-jwt",
+          "x-cron-secret": "wrong-secret",
+        },
+        body: JSON.stringify({ dry_run: true }),
+      }),
+    );
+    expect(wrongCron.status).toBe(401);
+
+    const validCron = await handler(
+      new Request("http://localhost/functions/v1/reminders/dispatch", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer legacy-service-jwt",
+          "x-cron-secret": "cron-shared-secret",
+        },
+        body: JSON.stringify({ dry_run: true }),
+      }),
+    );
+    expect(validCron.status).toBe(200);
+    expect(await validCron.json()).toEqual({
+      sent_count: 3,
+      processed_schedules: 1,
+      dry_run: true,
+    });
+  });
+
   it("rejects wrong path with 404 and non-POST with 405", async () => {
     const handler = createDispatchHandler(deps);
 
