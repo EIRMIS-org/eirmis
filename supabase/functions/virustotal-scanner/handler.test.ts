@@ -346,4 +346,59 @@ describe("virustotal-scanner handler", () => {
     expect(parsed.result).toBe("inconclusive");
     expect(parsed.notes).toContain("429");
   });
+
+  it("fails closed with inconclusive callback when completed analysis has empty stats", async () => {
+    const backgroundTasks: Promise<unknown>[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://www.virustotal.com/api/v3/files/") && init?.method === "GET") {
+        return new Response("", { status: 404 });
+      }
+      if (url === "https://www.virustotal.com/api/v3/files" && init?.method === "POST") {
+        return new Response(JSON.stringify({ data: { id: "analysis-empty" } }), { status: 200 });
+      }
+      if (url === "https://www.virustotal.com/api/v3/analyses/analysis-empty") {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                status: "completed",
+                stats: { malicious: 0, suspicious: 0, harmless: 0, undetected: 0 },
+                results: {},
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === CALLBACK_URL) {
+        return new Response(JSON.stringify({ processed: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const handler = createVirusTotalScannerHandler(
+      makeDeps({
+        fetchImpl: fetchMock as unknown as typeof fetch,
+        sleep: vi.fn().mockResolvedValue(undefined),
+        pollIntervalMs: 1,
+        maxPollAttempts: 2,
+        waitUntil: (p) => {
+          backgroundTasks.push(p);
+        },
+      }),
+    );
+
+    const res = await handler(makeUploadRequest());
+    expect(res.status).toBe(202);
+    await Promise.all(backgroundTasks);
+
+    const callbackCall = fetchMock.mock.calls.find(
+      ([u]) => u.toString() === CALLBACK_URL,
+    );
+    const parsed = JSON.parse(String(callbackCall![1]?.body ?? "{}"));
+    expect(parsed.status).toBe("failed");
+    expect(parsed.result).toBe("inconclusive");
+    expect(parsed.notes).toContain("without engine verdicts");
+  });
 });

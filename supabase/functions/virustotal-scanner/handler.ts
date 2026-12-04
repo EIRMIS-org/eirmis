@@ -3,7 +3,6 @@ export interface VirusTotalScannerDeps {
   scannerCallbackUrl: string | undefined;
   scannerWebhookSecret: string | undefined;
   virusTotalApiKey: string | undefined;
-  virusTotalBaseUrl?: string;
   pollIntervalMs?: number;
   maxPollAttempts?: number;
   fetchImpl?: typeof fetch;
@@ -279,6 +278,12 @@ async function runVirusTotalScan(params: {
     };
     const attrs = analysisJson.data?.attributes;
     if (attrs?.status === "completed") {
+      if (!hasCompletedStats(attrs.stats)) {
+        return inconclusiveVerdict(
+          scanId,
+          "VirusTotal completed analysis without engine verdicts.",
+        );
+      }
       return evaluateStats(scanId, attrs.stats, attrs.results);
     }
   }
@@ -296,10 +301,7 @@ export function createVirusTotalScannerHandler(
   const sleep =
     deps.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const vtBaseUrl = (deps.virusTotalBaseUrl ?? DEFAULT_VT_BASE_URL).replace(
-    /\/+$/,
-    "",
-  );
+  const vtBaseUrl = DEFAULT_VT_BASE_URL;
   const pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const maxPollAttempts = deps.maxPollAttempts ?? DEFAULT_MAX_POLL_ATTEMPTS;
 
@@ -322,6 +324,9 @@ export function createVirusTotalScannerHandler(
       !scannerWebhookSecret ||
       !virusTotalApiKey
     ) {
+      console.error(
+        "virustotal-scanner is missing required configuration (SCANNER_API_KEY, SCANNER_CALLBACK_URL, SCANNER_WEBHOOK_SECRET, or VIRUSTOTAL_API_KEY).",
+      );
       return errorResponse(
         "FUNCTION_NOT_CONFIGURED",
         "Scanner adapter is not configured.",
@@ -360,7 +365,7 @@ export function createVirusTotalScannerHandler(
     const callbackUrlRaw = form.get("callback_url");
     const callbackUrl =
       typeof callbackUrlRaw === "string" ? callbackUrlRaw.trim() : "";
-    if (callbackUrl && callbackUrl !== scannerCallbackUrl) {
+    if (!callbackUrl || callbackUrl !== scannerCallbackUrl) {
       return errorResponse(
         "INVALID_CALLBACK_URL",
         "callback_url does not match configured SCANNER_CALLBACK_URL.",
