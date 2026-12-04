@@ -69,6 +69,7 @@ export interface AuditLogInsert {
 
 export interface DispatchDependencies {
   serviceRoleKey: string;
+  cronSecret?: string;
   appBaseUrl: string;
   now: () => Date;
   fetchActiveSchedules: (eventId?: string) => Promise<ReminderScheduleRow[]>;
@@ -321,12 +322,19 @@ export function createDispatchHandler(deps: DispatchDependencies) {
     }
 
     const authorization = req.headers.get("Authorization") ?? "";
-    if (!authorization.startsWith("Bearer ")) {
-      return errorResponse("UNAUTHORIZED", "Unauthorized.", 401);
-    }
+    const bearerToken = authorization.startsWith("Bearer ")
+      ? authorization.slice("Bearer ".length).trim()
+      : "";
+    const cronHeader = (req.headers.get("x-cron-secret") ?? "").trim();
 
-    const token = authorization.slice("Bearer ".length).trim();
-    if (!timingSafeEqual(token, deps.serviceRoleKey)) {
+    const isServiceRoleAuthorized =
+      bearerToken.length > 0 && timingSafeEqual(bearerToken, deps.serviceRoleKey);
+    const isCronSecretAuthorized =
+      Boolean(deps.cronSecret) &&
+      cronHeader.length > 0 &&
+      timingSafeEqual(cronHeader, deps.cronSecret!);
+
+    if (!isServiceRoleAuthorized && !isCronSecretAuthorized) {
       return errorResponse("UNAUTHORIZED", "Unauthorized.", 401);
     }
 
