@@ -5,16 +5,12 @@
  * `POST /functions/v1/checkin/scan`.
  */
 
-import { useContext, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
 import { QrCodeIcon, SendIcon } from 'lucide-react'
-import { toast } from 'sonner'
-import { SessionContext } from '@/app/providers/use-session'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
-import { ApiError } from '@/lib/api'
-import { useScanCheckIn } from '@/features/checkin/hooks/use-scan-check-in'
+import { useExecuteScan } from '@/features/checkin/hooks/use-execute-scan'
 import type { ScanMachineAction } from '../lib/scan-result-machine'
 
 interface ScanSimulatorProps {
@@ -31,84 +27,11 @@ export function ScanSimulator({
     onScanSuccess,
 }: ScanSimulatorProps) {
     const [tokenInput, setTokenInput] = useState('')
-    const scanMutation = useScanCheckIn()
-    const session = useContext(SessionContext)
-    const navigate = useNavigate()
-
-    /**
-     * Submits a QR token and dispatches the resulting scan state.
-     *
-     * @param tokenToScan Signed QR token to scan.
-     * @returns Resolves after the result is dispatched, including handled failures.
-     */
-    async function executeScan(tokenToScan: string) {
-        if (!tokenToScan.trim()) return
-
-        dispatch({ type: 'SCAN_START', token: tokenToScan })
-
-        try {
-            const response = await scanMutation.mutateAsync({
-                qrToken: tokenToScan,
-                eventId: assignedEventId,
-            })
-
-            if (response.result === 'accepted') {
-                toast.success('Check-in recorded')
-                dispatch({ type: 'SCAN_RESOLVED_SUCCESS', payload: response })
-                onScanSuccess?.()
-            } else if (response.result === 'already_checked_in') {
-                dispatch({ type: 'SCAN_RESOLVED_ALREADY_CHECKED_IN', payload: response })
-            } else {
-                dispatch({
-                    type: 'SCAN_FAILED_INVALID_TOKEN',
-                    message: response.message || 'Invalid token response',
-                })
-            }
-        } catch (error) {
-            if (error instanceof ApiError) {
-                if (error.status === 401) {
-                    dispatch({ type: 'SCAN_RESET' })
-                    toast.error('Your session has expired. Please sign in again.')
-                    try {
-                        await session?.signOut()
-                    } catch {
-                        // Ignore sign-out errors when session is already expired.
-                    }
-                    navigate('/', { replace: true })
-                    return
-                } else if (error.status === 422) {
-                    if (error.code === 'EVENT_MISMATCH') {
-                        dispatch({
-                            type: 'SCAN_FAILED_WRONG_EVENT',
-                            message: error.message,
-                        })
-                    } else {
-                        dispatch({
-                            type: 'SCAN_FAILED_INVALID_TOKEN',
-                            message: error.message,
-                        })
-                    }
-                } else if (error.status === 403) {
-                    dispatch({
-                        type: 'SCAN_FAILED_UNAUTHORIZED',
-                        message: error.message || "You're not assigned to this event.",
-                    })
-                } else {
-                    dispatch({
-                        type: 'SCAN_FAILED_INVALID_TOKEN',
-                        message: error.message,
-                    })
-                }
-            } else {
-                dispatch({
-                    type: 'SCAN_FAILED_NETWORK',
-                    message:
-                        (error as Error).message ||
-                        'Network error scanning QR token. Check your connection and try again.',
-                })
-            }
-        }
-    }
+    const { executeScan } = useExecuteScan({
+        dispatch,
+        assignedEventId,
+        onScanSuccess,
+    })
 
     function handleSubmit(e: React.FormEvent) {
         e.preventDefault()

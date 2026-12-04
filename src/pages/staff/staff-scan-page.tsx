@@ -19,11 +19,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { AssignedEventHeader } from '@/features/checkin/components/assigned-event-header'
 import { AssignmentPicker } from '@/features/checkin/components/assignment-picker'
 import { AttendanceSummary } from '@/features/checkin/components/attendance-summary'
+import { CameraQrScanner } from '@/features/checkin/components/camera-qr-scanner'
 import { ScanOutcomeDisplay } from '@/features/checkin/components/scan-outcome-display'
 import { ScanSessionLog } from '@/features/checkin/components/scan-session-log'
 import { ScanSimulator } from '@/features/checkin/components/scan-simulator'
 import { useAssignedEvent } from '@/features/checkin/hooks/use-assigned-event'
 import { useAttendanceSummary } from '@/features/checkin/hooks/use-attendance-summary'
+import { useExecuteScan } from '@/features/checkin/hooks/use-execute-scan'
 import { useMyAssignment } from '@/features/checkin/hooks/use-my-assignment'
 import {
     capScanSessionLog,
@@ -77,6 +79,10 @@ function ScanWorkspace({ eventId }: { eventId: string }) {
         storageKey,
         loadInitialScanSessionState,
     )
+    const { executeScan } = useExecuteScan({
+        dispatch,
+        assignedEventId: eventId,
+    })
 
     useEffect(() => {
         if (typeof window === 'undefined') return
@@ -92,19 +98,11 @@ function ScanWorkspace({ eventId }: { eventId: string }) {
 
     return (
         <>
-            {/* Viewfinder visual */}
-            <Card className="mb-4 overflow-hidden border-border bg-slate-950 p-6 text-white shadow-card">
-                <CardContent className="flex flex-col items-center justify-center p-0 py-4">
-                    <div className="relative flex size-36 items-center justify-center rounded-xl border-2 border-dashed border-sky-400/80 bg-slate-900/60">
-                        <div className="size-16 rounded-lg border border-sky-500/40" />
-                        <span className="absolute -bottom-6 font-mono text-[11px] text-slate-400">
-                            {sessionState.current.status === 'resolving'
-                                ? 'Verifying ticket…'
-                                : 'Reticle active'}
-                        </span>
-                    </div>
-                </CardContent>
-            </Card>
+            {/* Live camera QR scanner */}
+            <CameraQrScanner
+                isResolving={sessionState.current.status === 'resolving'}
+                onTokenDetected={executeScan}
+            />
 
             {/* Token input + dev-only presets */}
             <ScanSimulator

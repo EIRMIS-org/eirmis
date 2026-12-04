@@ -397,6 +397,11 @@ deno_version = 2
 [edge_runtime.secrets]
 RESEND_API_KEY = "env(RESEND_API_KEY)"
 RESEND_FROM_EMAIL = "env(RESEND_FROM_EMAIL)"
+SCANNER_SUBMIT_URL = "env(SCANNER_SUBMIT_URL)"
+SCANNER_API_KEY = "env(SCANNER_API_KEY)"
+SCANNER_CALLBACK_URL = "env(SCANNER_CALLBACK_URL)"
+SCANNER_WEBHOOK_SECRET = "env(SCANNER_WEBHOOK_SECRET)"
+VIRUSTOTAL_API_KEY = "env(VIRUSTOTAL_API_KEY)"
 
 [analytics]
 enabled = true
@@ -429,4 +434,7 @@ enabled = true
 verify_jwt = false
 
 [functions.html-scan-callback]
+verify_jwt = false
+
+[functions.virustotal-scanner]
 verify_jwt = false

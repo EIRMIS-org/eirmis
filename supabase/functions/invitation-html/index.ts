@@ -13,7 +13,8 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: cors });
-const error = (status: number, message: string) => json({ code: "UPLOAD_" + status, message }, status);
+const error = (status: number, message: string) =>
+  json({ code: "UPLOAD_" + status, message, details: null, hint: null }, status);
 
 async function upload(req: Request) {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -64,7 +65,18 @@ async function upload(req: Request) {
   if (!event.data) return error(403, "Event ownership required.");
 
   const errors = validateHtml(await file.text());
-  if (errors.length) return json({ errors }, 422);
+  if (errors.length) {
+    return json(
+      {
+        code: "HTML_VALIDATION_FAILED",
+        message: "HTML Invitation Design failed structural validation.",
+        details: errors.map((e) => `${e.rule}: ${e.detail}`).join("; "),
+        hint: "Remove external references, blocked elements, and dynamic loaders, then re-upload.",
+        errors,
+      },
+      422,
+    );
+  }
   const scanner = Deno.env.get("SCANNER_SUBMIT_URL");
   const key = Deno.env.get("SCANNER_API_KEY");
   const callback = Deno.env.get("SCANNER_CALLBACK_URL");
