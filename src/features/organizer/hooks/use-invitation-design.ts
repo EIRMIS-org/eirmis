@@ -10,6 +10,15 @@ export function useInvitationDesign(eventId: string) {
     return useQuery({
         queryKey: qk.getInvitationDesign(eventId),
         queryFn: () => listInvitationDesigns(eventId),
+        refetchInterval: (query) => {
+            const designs = query.state.data;
+            const hasPendingHtml = designs?.some(
+                (design) =>
+                    design.design_type === 'html' &&
+                    design.validation_status === 'pending',
+            );
+            return hasPendingHtml ? 5000 : false;
+        },
     });
 }
 

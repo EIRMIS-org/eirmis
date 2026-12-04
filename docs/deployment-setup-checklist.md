@@ -97,14 +97,15 @@ Not all M5 issues can run in parallel. Execute in four waves after merging PR `#
 
 ### 2.4 Edge Functions & Secrets
 
-- [ ] Deploy all 10 Edge Functions:
-  - `attendees`, `checkin`, `headcount-requests`, `html-scan-callback`, `invitation-html`, `qr-bundle`, `register-public`, `reminders`, `submit-headcount-request`, `waitlist`
+- [ ] Deploy all 11 Edge Functions:
+  - `attendees`, `checkin`, `headcount-requests`, `html-scan-callback`, `invitation-html`, `qr-bundle`, `register-public`, `reminders`, `submit-headcount-request`, `virustotal-scanner`, `waitlist`
   ```bash
   supabase functions deploy
   ```
 - [ ] Verify JWT verification is disabled (`verify_jwt = false`) for public/webhook functions (defined in `supabase/config.toml`):
   - `register-public` (unauthenticated open-registration RSVP)
   - `html-scan-callback` (authenticated via HMAC webhook signature)
+  - `virustotal-scanner` (authenticated via `Authorization: Bearer <SCANNER_API_KEY>`)
 - [ ] Configure **core main-flow Edge Function secrets** *(`#219`)* via `supabase secrets set` (never place these in Vercel or `.env.local`):
   ```bash
   # Transactional Email (Resend)
@@ -124,8 +125,8 @@ Not all M5 issues can run in parallel. Execute in four waves after merging PR `#
 - [ ] *(Stretch — `#221`, does not block `#219` or `#220`)* Configure **HTML Invitation Design Malware Scanner & Webhook secrets**:
   ```bash
   supabase secrets set SCANNER_WEBHOOK_SECRET="<random-webhook-secret>"
-  supabase secrets set SCANNER_SUBMIT_URL="<scanner-submit-endpoint>"
-  supabase secrets set SCANNER_API_KEY="<scanner-api-key>"
+  supabase secrets set SCANNER_SUBMIT_URL="https://<PROJECT-REF>.supabase.co/functions/v1/virustotal-scanner"
+  supabase secrets set SCANNER_API_KEY="<random-scanner-api-key>"
   supabase secrets set SCANNER_CALLBACK_URL="https://<PROJECT-REF>.supabase.co/functions/v1/html-scan-callback"
   supabase secrets set VIRUSTOTAL_API_KEY="<virustotal-api-key>"
   ```
