@@ -1,0 +1,94 @@
+ReminderSchedule:
+  type: object
+  description: >
+    A configured scheduled-reminder offset for an event.
+    Consumed by the `sendReminders` Edge Function on its `pg_cron` schedule.
+    A single event cannot have two schedules for the same `days_before_event` offset.
+  example:
+    id: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+    event_id: 55555555-5555-5555-5555-555555555555
+    days_before_event: 7
+    send_time_of_day: '09:00'
+    enabled: true
+    last_sent_at: null
+  required: [id, event_id, days_before_event, send_time_of_day, enabled]
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+    event_id:
+      type: string
+      format: uuid
+      example: 55555555-5555-5555-5555-555555555555
+    days_before_event:
+      type: integer
+      minimum: 1
+      description: >
+        Number of days before the event start at which this reminder fires.
+        e.g. `7` = seven days before, `1` = day before.
+      example: 7
+    send_time_of_day:
+      type: string
+      pattern: '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+      description: >
+        Local time (in the event's `event_timezone`) at which the reminder fires
+        on the target day. Accepts `HH:MM` and PostgreSQL `HH:MM:SS` values.
+      example: '09:00'
+    enabled:
+      type: boolean
+      description: Whether this schedule is active. Disabled schedules are skipped by the job.
+      example: true
+    last_sent_at:
+      type: ['string', 'null']
+      format: date-time
+      description: Timestamp of the last successful dispatch. `null` if not yet sent.
+      example: null
+
+ReminderScheduleUpsert:
+  type: object
+  description: >
+    Request body to create or replace a reminder schedule for an event.
+    Because UNIQUE(event_id, days_before_event) is enforced, the organizer
+    can POST with `Prefer: resolution=merge-duplicates` and
+    `on_conflict=event_id,days_before_event` to upsert.
+  example:
+    event_id: 55555555-5555-5555-5555-555555555555
+    days_before_event: 7
+    send_time_of_day: '09:00'
+    enabled: true
+  required: [event_id, days_before_event]
+  properties:
+    event_id:
+      type: string
+      format: uuid
+      description: Target event UUID for the reminder schedule.
+      example: 55555555-5555-5555-5555-555555555555
+    days_before_event:
+      type: integer
+      minimum: 1
+      description: Days offset before event start timestamp.
+      example: 7
+    send_time_of_day:
+      type: string
+      pattern: '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+      description: Defaults to `09:00` if omitted. Local time in HH:MM or HH:MM:SS format.
+      example: '09:00'
+    enabled:
+      type: boolean
+      description: Defaults to `true` if omitted. Set to false to disable this scheduled reminder.
+      example: true
+
+ReminderScheduleUpdate:
+  type: object
+  description: Editable fields for an existing reminder, addressed by its ID.
+  additionalProperties: false
+  properties:
+    days_before_event:
+      type: integer
+      minimum: 1
+    send_time_of_day:
+      type: string
+      pattern: '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+    enabled:
+      type: boolean

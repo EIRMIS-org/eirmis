@@ -1,0 +1,389 @@
+# ─── CI Baseline ────────────────────────────────────────────────────────────
+# Runs on every PR.
+# Required status checks (wire these in GitHub Settings → Branches):
+#   • CI / lint
+#   • CI / typecheck
+#   • CI / build
+#   • CI / Unit tests
+#   • CI / contract-lint
+#   • CI / contract-check
+#   • CI / contract-docs
+#   • CI / Database & integration tests
+#   • CI / E2E tests
+#
+# Secrets audit: no service-role key is stored in workflow variables.
+#   • VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are public-by-construction
+#     (compiled into the client bundle). Stub values are used here so the
+#     build step can resolve imports without a real Supabase project.
+#   • The E2E job uses throwaway keys from its local Supabase CLI stack and
+#     masks them in logs. Only the URL and anon key enter GITHUB_ENV; the local
+#     service-role key is not exported. Never add real keys here.
+#   • E2E uses synthetic Resend credentials only to satisfy Edge Function
+#     configuration checks; delivery failures are non-fatal for decision tests.
+#     No real email credential is stored or used in this workflow.
+# ────────────────────────────────────────────────────────────────────────────
+
+name: CI
+
+env:
+  SUPABASE_CLI_VERSION: "3.4.0"
+
+on:
+  pull_request:
+    branches:
+      - main
+      - staging
+      - develop
+
+# Cancel in-progress runs for the same ref so a force-push doesn't queue
+# a second run behind the first.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Install ────────────────────────────────────────────────────────────────
+  # Shared install step: all check jobs depend on this one so npm ci runs
+  # exactly once per workflow trigger, and the node_modules cache is reused.
+  install:
+    name: Install dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Cache node_modules so parallel jobs (lint / typecheck / build) don't
+      # each run npm ci independently.
+      - name: Save node_modules to cache
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+  # ── Lint ───────────────────────────────────────────────────────────────────
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    needs: install
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Run ESLint
+        run: npm run lint
+
+  # ── TypeScript typecheck ───────────────────────────────────────────────────
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    needs: install
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+  # ── Build ──────────────────────────────────────────────────────────────────
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: install
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Build
+        # VITE_ variables are public-by-construction (compiled into the client
+        # bundle). Stub values let the build resolve without a live Supabase
+        # project. They are NOT secrets — do not add them to GitHub Secrets.
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder-anon-key
+          VITE_SITE_URL: http://localhost:5173
+          VITE_STORAGE_BUCKET_DESIGNS: invitation-designs
+        run: npm run build
+
+  # ── Contract lint ──────────────────────────────────────────────────────────
+  # Skipped (exit 0) when contract/openapi.yaml does not yet exist so the
+  # pipeline stays green during early development. Once the contract file
+  # lands this step becomes a hard gate automatically — no workflow edit needed.
+  contract-lint:
+    name: Contract lint
+    runs-on: ubuntu-latest
+    needs: install
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Check whether contract file exists
+        id: contract_exists
+        run: |
+          if [ -f "contract/openapi.yaml" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::contract/openapi.yaml not found — contract-lint skipped."
+          fi
+
+      - name: Run Redocly contract lint
+        if: steps.contract_exists.outputs.found == 'true'
+        run: npm run contract:lint
+
+  # ── Unit / component tests ─────────────────────────────────────────────────
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    needs: install
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Run Vitest unit tests
+        run: npm run test
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Run Deno Edge Function tests
+        run: npm run test:deno
+
+  # ── Database + capacity concurrency tests ──────────────────────────────────
+  # Start a clean local Supabase stack, apply every migration and seed, then run
+  # the pgTAP suite and the five real concurrent-capacity scenarios. No remote
+  # Supabase credentials or production secrets are required.
+  database:
+    name: Database & integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Verify database test tooling
+        run: |
+          node --version
+          supabase --version
+          pwsh --version
+          docker --version
+
+      - name: Start Supabase locally
+        run: bash .github/scripts/start-supabase.sh
+
+      - name: Reset local database and apply migrations
+        run: supabase db reset
+
+      - name: Run pgTAP database tests (158 assertions)
+        run: npm run test:db
+
+      - name: Run capacity concurrency tests (five scenarios)
+        run: npm run test:db:concurrency
+
+      - name: Stop Supabase
+        if: always()
+        continue-on-error: true
+        run: supabase stop --no-backup
+
+  # ── Contract freshness + PostgREST drift check ────────────────────────────
+  contract-check:
+    name: Contract check (freshness + drift)
+    runs-on: ubuntu-latest
+    needs: [install, contract-lint]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Run contract check
+        run: npm run contract:check
+
+  # ── Redoc static documentation build ──────────────────────────────────────
+  contract-docs:
+    name: Redoc static bundle build
+    runs-on: ubuntu-latest
+    needs: [install, contract-lint]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Restore node_modules from cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Build Redoc documentation
+        run: npm run contract:docs
+
+      - name: Upload Redoc static bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redoc-api-docs
+          path: contract/generated/docs/index.html
+
+  # ── Browser E2E tests ─────────────────────────────────────────────────────
+  e2e:
+    name: E2E tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Self-test Playwright artifact sanitizer
+        run: python3 e2e/scripts/sanitize-artifacts.py --self-test
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+
+      - name: Configure local Edge Function secrets for E2E
+        shell: bash
+        run: |
+          QR_SECRET="e2e-local-qr-signing-secret-ci-only"
+          echo "::add-mask::$QR_SECRET"
+          printf 'QR_SIGNING_SECRET=%s\nRESEND_API_KEY=%s\nRESEND_FROM_EMAIL=%s\n' \
+            "$QR_SECRET" "e2e-placeholder-key" "EIRMIS <noreply@eirmis.local>" > supabase/functions/.env
+          printf 'QR_SIGNING_SECRET=%s\n' "$QR_SECRET" >> "$GITHUB_ENV"
+
+      - name: Start local Supabase
+        run: bash .github/scripts/start-supabase.sh
+
+      - name: Reset local database and apply seed
+        run: supabase db reset
+
+      - name: Export local Supabase keys for tests
+        shell: bash
+        run: |
+          source <(supabase status -o env)
+          echo "::add-mask::$ANON_KEY"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          {
+            printf 'SUPABASE_URL=%s\n' "$API_URL"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$ANON_KEY"
+          } >> "$GITHUB_ENV"
+          
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E tests
+        run: npm run test:e2e
+
+      - name: Sanitize Playwright artifacts
+        id: sanitize
+        if: always()
+        run: python3 e2e/scripts/sanitize-artifacts.py
+
+      - name: Upload sanitized E2E report and traces
+        if: failure() && steps.sanitize.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-and-traces
+          path: |
+            test-results/**/*.zip
+            test-results/report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop local Supabase
+        if: always()
+        continue-on-error: true
+        run: supabase stop --no-backup
